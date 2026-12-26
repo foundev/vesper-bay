@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vesper Bay</title>
+<meta name="claude:search" content="Vesper Bay is a 3D open-world gangster game that runs in the browser and is built for phones. You walk and drive a low-poly 1970s bay with a hilly city, an elevated freeway, suspension bridge, suburb, airfield, mountain and island town, do story jobs, steal and sell cars, take over districts, hire a crew and dodge the police with an on-screen stick and buttons. Coral sunset look, third-person camera, crime sandbox.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#2b0f1e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+</head>
+<body data-mode="foot">
+<canvas id="view"></canvas>
+
+<main id="title">
+  <h1>Vesper<br>Bay</h1>
+  <p>One bus ticket, forty dollars, ten districts to take.</p>
+  <div id="start"><button id="go" class="main">Start</button><button id="fresh" hidden>New game</button></div>
+  <p id="fail" hidden>This game needs WebGL 2, and this browser has it switched off. Try an up-to-date Safari or Chrome.</p>
+</main>
+
+<div id="hud" hidden>
+  <div id="hurt"></div>
+  <div id="pad"><div id="stick"><i id="knob"></i></div></div>
+  <div id="aim" hidden><svg viewBox="-24 -24 48 48"><path d="M-20-9V-20H-9M9-20H20V-9M20 9V20H9M-9 20H-20V9"/></svg><i><b id="aimHp"></b></i></div>
+
+  <button id="mapBtn" aria-label="Map and pause"><canvas id="radar" width="240" height="240"></canvas><span id="dist"></span></button>
+  <div id="stats">
+    <div id="cash">$0</div><div id="pop"></div>
+    <div class="bar"><i id="hp"></i></div><div class="bar ar" id="arBar" hidden><i id="ar"></i></div>
+    <div id="stars" hidden><i></i><i></i><i></i><i></i><i></i></div>
+  </div>
+  <div id="top">
+    <div id="goal" hidden><span id="goalText"></span></div>
+    <div id="clock" hidden></div>
+    <div id="war" hidden></div>
+    <div id="toast" hidden></div>
+    <div id="talk" hidden><b id="who"></b><span id="line"></span></div>
+  </div>
+  <div id="place"><b id="placeA"></b><span id="placeB"></span></div>
+  <div id="banner" hidden><b id="bannerA"></b><span id="bannerB"></span></div>
+  <div id="low">
+    <div id="bustWarn" hidden>You’re being arrested. Move!<i><b id="bustBar"></b></i></div>
+    <button id="bAct" class="btn" data-k="act" data-tap hidden><span id="actText"></span></button>
+  </div>
+
+  <div id="scope" hidden><i></i></div>
+  <div id="arms" hidden></div>
+
+  <div id="keys">
+    <button id="bFire" class="btn" data-k="fire" aria-label="Attack"><svg viewBox="0 0 48 48"><g class="gun"><circle cx="24" cy="24" r="11"/><path d="M24 6V17M24 31V42M6 24H17M31 24H42"/></g><g class="fist"><path d="M13 22v9c0 5 4 8 9 8h5c5 0 9-4 9-9V18a3.500 3.500 0 0 0-7 0 3.500 3.500 0 0 0-6-1 3.500 3.500 0 0 0-6 1c-3 0-4 2-4 4zM18 18v8M24 17v9M30 18v8"/></g></svg></button>
+    <button id="bSwap" class="btn" data-k="arms" data-tap><span id="gunName"></span><b id="gunAmmo"></b></button>
+    <button id="bEnter" class="btn" data-k="enter" data-tap hidden><svg viewBox="0 0 48 48"><path d="M7 30v-6l5-2 5-9h14l5 9 5 2v6zM13 22h22"/><circle cx="15" cy="31" r="4"/><circle cx="33" cy="31" r="4"/></svg><span id="enterText"></span></button>
+    <button id="bGas" class="btn" data-k="gas"><svg viewBox="0 0 48 48"><path d="M12 28 24 14l12 14M12 38l12-14 12 14"/></svg><span>Gas</span></button>
+    <button id="bBrake" class="btn" data-k="brake"><svg viewBox="0 0 48 48"><path d="M12 18l12 14 12-14"/></svg><span>Brake</span></button>
+    <button id="bHand" class="btn" data-k="hand"><span>Drift</span></button>
+  </div>
+  <div id="fade"></div>
+
+  <section id="sheet" hidden><div class="panel">
+    <header><div><h2 id="sheetA"></h2><p id="sheetB"></p></div><b id="sheetCash"></b></header>
+    <div id="rows"></div><button id="sheetX" class="main">Leave</button>
+  </div></section>
+
+  <section id="pause" hidden><div class="panel wide">
+    <div class="mapbox"><div class="mapwrap"><canvas id="map"></canvas><div class="zoom"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button></div></div><p>Drag to look around, tap to set a route.</p></div>
+    <div class="side">
+      <h2 id="stRank"></h2><p id="stNext"></p><div class="bar"><i id="stBar"></i></div>
+      <dl><div><dt>Cash</dt><dd id="stCash"></dd></div><div><dt>Turf</dt><dd id="stTurf"></dd></div><div><dt>Income</dt><dd id="stPay"></dd></div><div><dt>Crew</dt><dd id="stCrew"></dd></div></dl>
+      <button id="resume" class="main">Back to the street</button>
+      <div class="opts"><button id="optSound"></button><button id="optMusic"></button><button id="optGfx"></button><button id="optNew"></button></div>
+      <p class="kb">Keyboard: WASD move, drag to look, F car, E use, Space attack or drift, J shoot, Q weapon, M map.</p>
+    </div>
+  </div></section>
+</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
