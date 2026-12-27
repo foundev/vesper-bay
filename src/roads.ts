@@ -36,13 +36,16 @@ export function project(e: Edge, x: number, z: number, guess = -1) {
 /* ------------------------------------------------------------------ surfaces */
 
 /** Height of the highest drivable surface at (x, z) that isn't above `ref` (so you stay under a bridge when you're under it). */
+/** Rooms sit far beneath their own front doors, one level apart, so the map, radar and police still know where you are. */
+export const DEEP = -80, below = (y: number) => y < -40, roomFloor = (ref: number) => DEEP - 10 * Math.max(0, Math.round((DEEP + 2 - ref) / 10));
 export function surfaceY(x: number, z: number, ref = 1e9) {
+  if (below(ref)) return roomFloor(ref);
   let y = landH(x, z); if (ref > 1e8 && y > SEA) ref = y + 0.9;      // unspecified means street level, or the deck when there's only water below
   const l = segGrid.get(sk(Math.floor(x / SC), Math.floor(z / SC))); if (!l) return y;
   for (const s of l) { const dx = s.bx - s.ax, dz = s.bz - s.az, l2 = dx * dx + dz * dz, t = ((x - s.ax) * dx + (z - s.az) * dz) / l2; if (t < -0.04 || t > 1.04) continue; const lat = Math.abs((x - s.ax) * dz - (z - s.az) * dx) / Math.sqrt(l2); if (lat > s.hw) continue; const q = s.ay + (s.by - s.ay) * clamp(t, 0, 1); if (q > y && q <= ref + 1.15) y = q; }
   return y;
 }
-export const floorY = (x: number, z: number, ref = 1e9) => { const b = landH(x, z), y = surfaceY(x, z, ref); return y > b + 0.01 ? y : b + kerbAt(x, z); };
+export const floorY = (x: number, z: number, ref = 1e9) => { if (below(ref)) return roomFloor(ref); const b = landH(x, z), y = surfaceY(x, z, ref); return y > b + 0.01 ? y : b + kerbAt(x, z); };
 /** Is any road surface within `pad` of this point? */
 export function onRoad(x: number, z: number, pad: number, skip?: Edge, minY = -99) {
   stamp++; const R = Math.ceil(pad / SC); for (let i = Math.floor(x / SC) - R; i <= Math.floor(x / SC) + R; i++) for (let j = Math.floor(z / SC) - R; j <= Math.floor(z / SC) + R; j++) for (const s of segGrid.get(sk(i, j)) ?? []) {

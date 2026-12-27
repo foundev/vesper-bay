@@ -5,11 +5,13 @@ import '@fontsource/barlow-condensed/latin-700.css';
 import './style.css';
 import { startAudio, suspendAudio } from './audio';
 import { drawCars, initCars } from './cars';
-import { G, addLots, mirrorView, beginPlay, addCar, cam, enterCar, explode, freshSave, hurt, hurtCar, markers, joinPartner, loadSave, switchLead, pos, step, titleCamera, writeSave } from './game';
+import { G, addLots, mirrorView, beginPlay, addCar, addGang, cam, enterCar, explode, freshSave, hurt, hurtCar, markers, joinPartner, loadSave, switchLead, pos, step, titleCamera, writeSave } from './game';
 import { camera, drawCash, env, initFx, initGfx, renderer, resize, scene, tuneQuality, updateEnv, updateFx } from './gfx';
 import { initInput, inp, readInput } from './input';
 import { ACTIVITIES, event, forceEvent, initActivities, resetActivities, updateActivities } from './activities';
 import { abandon, inJob, updateJobs } from './jobs';
+import { pushOut } from './collide';
+import { enter, leave, rooms } from './rooms';
 import { updatePhone } from './phone';
 import { MISSIONS, nextMission } from './story';
 import { edges, floorY, nodes, surfaceY } from './roads';
@@ -51,7 +53,7 @@ function boot() {
     }
     renderer.render(scene, camera);
   }
-  if (import.meta.env.DEV || location.hash === '#test') Object.assign(window, { game: { G, tick, ui, env, renderer, camera, begin, markers, enterCar, hurt, hurtCar, inp, inJob, abandon, MISSIONS, nextMission, ACTIVITIES, event, forceEvent, switchLead, joinPartner, scene, cam, explode, show: drawPeople, addCar, floorY, edges, nodes, surfaceY } });
+  if (import.meta.env.DEV || location.hash === '#test') Object.assign(window, { game: { G, tick, ui, env, renderer, camera, begin, markers, enterCar, hurt, hurtCar, inp, inJob, abandon, rooms, enter, leave, pushOut, gang: addGang, MISSIONS, nextMission, ACTIVITIES, event, forceEvent, switchLead, joinPartner, scene, cam, explode, show: drawPeople, addCar, floorY, edges, nodes, surfaceY } });
   requestAnimationFrame(frame);
 }
 // Canvas labels need the fonts, so give them a moment (but never block the game on them)

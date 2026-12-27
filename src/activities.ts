@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { BUSINESSES, D, DISTRICTS, GANGS, MOORINGS, PLACES, SHORE, TAPES, TILLS, W, WEAPONS, spot, type CarType, type WeaponId } from './config';
 import { sfx } from './audio';
 import type { Car } from './cars';
-import { G, HANGAR, addBond, addCar, addCash, addChaser, addGang, addMarker, addPerson, addRespect, crime, enterCar, income, maxHp, other, pos, cam, setRoute, startWar, needPlane, travel, wanted, writeSave, bondLevel } from './game';
+import { G, HANGAR, addBond, addCar, addCash, addChaser, addGang, addMarker, addPerson, addRespect, crime, enterCar, income, maxHp, other, pos, cam, setRoute, startWar, needPlane, travel, wanted, writeSave } from './game';
 import { burst, puff, scene as world3d } from './gfx';
 import { Geo } from './geo';
 import { Fail, away, goTo, guards, inJob, missionCar, onJobDone, say, scene, start, timing, until, wait, type Job, type XZ } from './jobs';
@@ -11,14 +11,17 @@ import { dist, headingTo, money, pick, rnd } from './math';
 import { Person, civLook, gangLook } from './people';
 import { post } from './phone';
 import { at as along, edges, field, floorY, gid, nearestLane, node, nodes, slotsAround } from './roads';
-import { chop, diner, free, gunShop, home, spray } from './shops';
+import { burgle, initIndoors, resetIndoors } from './indoors';
+import { enter, resetRooms, room, underFire, updateRooms } from './rooms';
+import { chop, free, spray } from './shops';
+import { PARK, initSky, mast, resetSky, skydive, updateSky } from './sky';
 import { CAST, MISSIONS, nextMission, ride } from './story';
 import { SEA } from './terrain';
 import { pushOut } from './collide';
 import * as ui from './ui';
 import { courts, derby, houses } from './world';
 
-export interface Activity { key: string; zone: number; at: XZ; glyph: string; verb: string; note: string; run: () => Job; r?: number }
+export interface Activity { key: string; zone: number; at: XZ; glyph: string; verb: string; note: string; run?: () => Job; room?: string; r?: number }
 
 /* ------------------------------------------------------------------ racing */
 
@@ -56,10 +59,6 @@ function* fish(place: keyof typeof FISH, h: number): Job {
   for (let n = 0; n < 3; n++) { ui.objective(`Cast ${n + 1} of 3. Wait for the bite`); let t = rnd(2, 5.5); sfx.splash(); while (t > 0) { t -= yield; if (Math.random() < 0.05) puff(bx + rnd(-0.3, 0.3), SEA + 0.1, bz + rnd(-0.3, 0.3), 0xffffff, { vy: 0.3, s: 0.06, grow: 0.2, max: 0.6, floor: SEA }); } burst(bx, SEA + 0.2, bz, 0xffffff, 12, 4, 0.09, 0.6); sfx.splash(); let got = 0; for (let k = 0; k < 3; k++) { const q = yield* timing(['Hook it', 'Keep the line tight', 'Land it'][k], 2.6 + k * 0.6, 0.3 - k * 0.05); if (!q) break; got += q; } if (got < 1.6) { ui.toast('It got away'); continue; } const l = FISH[place], f = l[Math.min(l.length - 1, Math.floor(Math.max(0, got - 1.5) / 1.5 * l.length * rnd(0.6, 1.05)))], w = f[1] * rnd(0.8, 1.4); kept += f[2]; ui.banner(f[0], `${w.toFixed(1)} kg, worth ${money(f[2])}`, 2.4); addCash(f[2]); if (f[0] === 'Swordfish') { G.save.done.Swordfish = 1; post('PerlaFishReport', 'Sixty kilos. By hand. The old men have stopped talking.'); } yield* wait(1.6); }
   G.freeze = false; ui.toast(kept ? `Sold the lot for ${money(kept)}` : 'Nothing but weather');
 }
-function* gym(): Job {
-  const p = G.player; if (p.car) throw new Fail('No parking in the gym'); G.freeze = true; let good = 0; say('Coach', pick(['Hands up. Higher. That’s your face you’re protecting.', 'The bag never hits back. Enjoy it.'])); for (let i = 0; i < 8; i++) { ui.objective(`Round ${i + 1} of 8`); const q = yield* timing(i % 2 ? 'Left' : 'Right', 3 + i * 0.35, 0.3 - i * 0.012); p.swing = 1; p.punch = i % 2 ? -1 : 1; if (q) { good++; sfx.punch(); G.shake = 0.12; } else sfx.whoosh(); } G.freeze = false;
-  if (good >= 6 && G.save.fit < 50) { G.save.fit += 5; p.hp = maxHp(); ui.toast(`Fitter. Maximum health is now ${maxHp()}`); } else ui.toast(good >= 6 ? 'You’re as fit as you’ll ever be' : `${good} of 8 landed. Come back angrier`);
-}
 let ball: THREE.Mesh;
 /** Ten shots from the arc; the closer to centre, the cleaner the arc. */
 function* hoops(c: { x: number; z: number; h: number }): Job {
@@ -75,20 +74,6 @@ function* range(): Job {
 function* demolition(): Job {
   const c0 = derby; let c = G.player.car; if (!c || c.def.kind) { c = addCar('pickup', c0.x, c0.z + 14, Math.PI); enterCar(c); ui.toast('They lend you something with a tow bar'); } c.x = c0.x; c.z = c0.z + 14; c.h = Math.PI; c.vx = c.vz = 0; c.hp = Math.max(c.hp, 230); const mine = c, l: Car[] = []; for (let i = 0; i < 6; i++) { const a = -0.4 - i * 0.47, r = missionCar(addCar(pick(['sedan', 'pickup', 'hatch', 'van', 'coupe', 'taxi'] as const), c0.x + Math.cos(a) * 24, c0.z + Math.sin(a) * 18, 0)); r.h = headingTo(r.x, r.z, c0.x, c0.z); r.driver = 'ai'; r.role = 'derby'; r.locked = true; r.hp = 95; l.push(r); }
   G.freeze = true; for (const n of ['3', '2', '1']) { ui.banner(n, '', 0.9); sfx.tap(); yield* wait(0.8); } G.freeze = false; let t = 120; while (l.some(r => !r.wreck)) { const dt = yield; t -= dt; ui.timer(t); const left = l.filter(r => !r.wreck); ui.objective(`Last car moving wins. ${left.length} to go`); if (mine.wreck || G.player.car !== mine) throw new Fail('You’re scrap'); if (t <= 0) throw new Fail('Time. The crowd wants its money back'); for (const r of left) { if (dist(r.x, r.z, c0.x, c0.z) > 42) { r.x += (c0.x - r.x) * dt; r.z += (c0.z - r.z) * dt; } if (r.hp < 12) r.fire = Math.max(r.fire, 0.01); } } ui.timer(null); addCash(900); addRespect(20); G.save.done['Stadium derby won'] = 1; post('IronworksArena', 'Six went in. One drove out. Refunds available for the front row.');
-}
-/** One card each. Higher wins, and the house keeps ties. */
-function* casino(): Job {
-  if (G.player.car) throw new Fail('Valet’s off tonight'); const bets = [50, 250, 1000], names = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'Jack', 'Queen', 'King', 'Ace']; let bet = -1, done = false, net = 0; while (!done) { bet = -1; let out = false; ui.openMenu('Casino Orla', `High card. The house keeps ties. ${net ? `You’re ${net > 0 ? 'up' : 'down'} ${money(Math.abs(net))}` : 'Chips are cash, cash is chips'}`, () => [...bets.map((b, i): ui.Row => ({ label: `Bet ${money(b)}`, off: G.save.cash < b, keep: false, go: () => { bet = i; } })), { label: 'Walk away', keep: false, go: () => { out = true; } }], true); yield; if (out) { done = true; break; } if (bet < 0) continue; const b = bets[bet], me = Math.floor(rnd(13)), them = Math.floor(rnd(13)), win = me > them; ui.banner(`${names[me]} against ${names[them]}`, win ? `You win ${money(b)}` : 'House wins', 1.7); addCash(win ? b : -b); net += win ? b : -b; if (!win) sfx.deny(); yield* wait(1.8); }
-}
-function* burgle(key: string, s: XZ): Job {
-  if (G.player.car) throw new Fail('Park round the corner'); yield* goTo(s, 'Slip up to the door', { label: 'Door', r: 1.8 }); const names = ['Hallway', 'Study', 'Bedroom', 'Upstairs']; let noise = 0, loot = 0; G.freeze = true;
-  for (let i = 0; i < 4; i++) { ui.objective(`${names[i]}. Noise ${noise} of 3`); const q = yield* timing('Ease the drawer open', 2.2 + i * 0.55, 0.25 - i * 0.025); if (q) { const v = Math.round(rnd(90, 210) * (1 + i * 0.5)); loot += v; ui.toast(pick(['Cufflinks', 'A clock somebody loved', 'Travel money', 'Good silver', 'A small ugly painting', 'Watches, plural']) + `, ${money(v)}`); } else if (++noise >= 3) { G.freeze = false; crime(75); post('MapleWatch', 'Lights on at number twelve. Somebody call somebody.'); addCash(Math.round(loot / 2)); throw new Fail(loot ? 'They woke up. You kept half' : 'They woke up'); } else ui.toast('A floorboard. Wait'); if (i < 3) yield* wait(0.5); }
-  G.freeze = false; addCash(loot); if (noise) crime(18); G.save.done[key] ??= 0; ui.toast('Out the way you came in');
-}
-/** Drops you high over the bay. Land in the ring; closer pays more. */
-function* jump(from: { x: number; y: number; z: number; h: number }, to: XZ, fee: number): Job {
-  if (G.save.cash < fee) throw new Fail('June wants the fare first'); if (fee) addCash(-fee); const p = G.player; p.car = null; p.x = from.x; p.z = from.z; p.y = from.y; p.h = from.h; p.vy = 0; G.dive = { open: false, t: 0, vy: 0 }; const m = addMarker({ x: to.x, z: to.z, r: 12, label: 'Landing zone', verb: '', color: 0xf7c948, glyph: '', show: () => true, act: () => {} }); if (from.y > 200) ui.toast('Tap Open or wait: the canopy opens itself');
-  try { while (G.dive) { yield; G.goal = to; ui.objective(`${Math.max(0, Math.round(p.y - Math.max(SEA, floorY(p.x, p.z, p.y))))} m up, ${Math.round(away(to))} m to go`); } } finally { const i = m; i.show = () => false; setTimeout(() => i, 0); dropLater.push(i); } const d = away(to); if (p.hp <= 0) return; addCash(d < 4 ? 800 : d < 12 ? 400 : d < 40 ? 120 : 0); addRespect(d < 12 ? 12 : 2); ui.banner(d < 4 ? 'Dead centre' : d < 12 ? 'In the ring' : `${Math.round(d)} m out`, d < 12 ? 'Somebody claps' : 'You’ll walk it off'); if (d < 12) post('KestrelAirTours', 'Another satisfied customer, and this one kept both shoes.');
 }
 const dropLater: ReturnType<typeof addMarker>[] = [];
 
@@ -114,15 +99,6 @@ function* bounty(): Job {
   yield* until(`Take down ${who}`, () => { if (!ran && (b.hostile || away(b) < 16)) { ran = true; [b, ...g].forEach(q => (q.hostile = true)); say(who.replace(/[“”]/g, ''), pick(['I can pay! In instalments!', 'You’ve got the wrong… no, that’s me.', 'Finally. I was starting to feel unpopular.'])); } return b.dead; }, { goal: () => b }); const pay = 400 + tough * 250; addCash(pay); addRespect(14); G.save.done.Bounties = (G.save.done.Bounties ?? 0) + 1; post('VesperBail', `${who.replace(/[“”]/g, '')}: no longer our problem. ${money(pay)} paid.`);
 }
 
-/* ------------------------------------------------------------------ hold-ups */
-
-const tillAt: number[] = [];
-function* holdUp(i: number): Job {
-  const s = TILLS[i], q = addPerson(new Person('civ', s.at.x + Math.sin(s.at.h) * 0.6, s.at.z + Math.cos(s.at.h) * 0.6, s.at.h, civLook(), 80)); q.mission = true; q.hold = true; q.panic = 0; const w = G.player.weapon; if (WEAPONS[w].melee) throw new Fail('You’ll need to be holding a gun'); say('Clerk', pick(['It’s not even my shop!', 'Okay. Okay. Slowly. I’m being slow.', 'Third time this month. Do you people have a rota?'])); let t = 0, rang = false; const secs = 9 / (bondLevel() >= 3 && G.partner ? 2 : G.partner ? 1.3 : 1);
-  while (t < secs) { const dt = yield; G.goal = s.at; if (q.dead) throw new Fail('Nobody left to open the till'); if (away(s.at) > 14) throw new Fail('You left the money on the counter'); if (away(s.at) < 7 && !G.player.car) { t += dt; G.player.aim = 0.3; } q.panic = 0.5; q.vx = q.vz = 0; q.foe = null; ui.objective(''); ui.progress('Keep the gun on the clerk', t / secs); if (!rang && t > secs * 0.55) { rang = true; crime(55); say(G.partner ? other() : 'Clerk', G.partner ? 'He’s hit the button! Take what’s there!' : 'I pressed the button. I’m sorry. It’s policy.'); } }
-  ui.progress('', 0); q.hold = false; q.panic = 9; q.foe = G.player; q.mission = false; crime(75); const v = Math.round(rnd(320, 620) * (1 + s.zone * 0.06)); addCash(v); tillAt[i] = G.time + 300; post('VesperAlerts', `Hold-up at ${s.name}. Two people, ${G.partner ? 'one of them polite' : 'or possibly one'}.`); yield* until('Lose the police', () => wanted() === 0);
-}
-
 /* ------------------------------------------------------------------ the list */
 
 const nearCourt = (x: number, z: number) => { let b = courts[0], d = 1e9; for (const c of courts) { const e = dist(c.x, c.z, x, z); if (e < d) { d = e; b = c; } } return b; };
@@ -131,16 +107,16 @@ function build() {
   const under = nearCourt(365, 230), maple = nearCourt(250, -640), houseA = houses.length ? houses[Math.floor(houses.length * 0.35)] : { x: 250, z: -560 }, side = (c: { x: number; z: number; h: number }) => ({ x: c.x, z: c.z });
   ACTIVITIES = [
     { key: 'Hill bomb', zone: 0, at: spot(1, 0, 'e'), glyph: 'R', verb: 'Race', note: 'Three rivals, straight down the steepest street in town', run: () => race('Hill bomb', { gates: N([2, 1], [2, 4], [1, 4], [1, 1], [2, 1], [2, 4]), loan: 'coupe', rivals: ['coupe', 'sports', 'sedan'], cruise: 21, par: 60, pay: 700 }) },
-    { key: 'Villa job', zone: 0, at: spot(0, 1, 'e'), glyph: 'H', verb: 'Case the house', note: 'Four rooms, three creaky floorboards', run: () => burgle('Villa job', { x: spot(0, 1, 's').x + 6, z: spot(0, 1, 's').z }) },
+    { key: 'Villa job', zone: 0, at: { x: spot(0, 1, 's').x + 6, z: spot(0, 1, 's').z }, glyph: 'H', verb: 'Break in', note: 'Six things worth taking, one light sleeper', run: () => burgle(room('villa'), enter) },
     { key: 'Bounty board', zone: 1, at: spot(3, 2, 's'), glyph: 'W', verb: 'Take a bounty', note: 'A name, a zone and a price. Different every time', run: bounty },
     { key: 'Underpass hoops', zone: 1, at: side(under), glyph: 'H', verb: 'Shoot hoops', note: 'Ten shots under the freeway', run: () => hoops(under) },
     { key: 'Freeway lap', zone: 1, at: { x: nodes[gid(6, 1)].x - 13, z: nodes[gid(6, 1)].z + 26 }, glyph: 'F', verb: 'Race', note: 'Up any ramp, once round, both bridges', run: ringRun, r: 3.4 },
     { key: 'Foundry range', zone: 2, at: { x: W + 13, z: 262 }, glyph: 'A', verb: 'Shoot', note: 'Forty seconds, pop-up targets, free ammo', run: range },
     { key: 'Stadium derby', zone: 2, at: { x: derby.x, z: derby.z + 14 }, glyph: 'D', verb: 'Enter', note: 'Last car moving wins', run: demolition, r: 4 },
-    { key: 'Boxing gym', zone: 3, at: spot(1, 6, 'e'), glyph: 'B', verb: 'Train', note: 'Raises your maximum health, up to 150', run: gym },
+    { key: 'Boxing gym', zone: 3, at: spot(1, 6, 'e'), glyph: 'B', verb: 'Go in', note: 'Heavy bag, weights and a ring. Raises your maximum health, up to 150', room: 'gym' },
     { key: 'Courier run', zone: 3, at: PLACES.courier, glyph: 'J', verb: 'Start', note: 'Three parcels against the clock, anywhere in the bay', run: courier },
     { key: 'Big wheel', zone: 4, at: { x: 268, z: D + 96 }, glyph: 'O', verb: 'Ride', note: 'The best view in the bay. Better with company', run: function* () { if (G.player.car) throw new Fail('One car per customer, and theirs is attached'); yield* ride(34, G.partner ? [[other(), pick(['I can see the safehouse. It looks worse from here.', 'If this stops at the top I’m blaming you.', 'Mateo would have measured this.'])], [G.save.who ? 'Ines' : 'Theo', pick(['Don’t rock it.', 'We should do this more. The not being shot at.', 'Which one’s ours?'])]] : []); addBond(3); } },
-    { key: 'Casino Orla', zone: 4, at: spot(4, 5, 's'), glyph: 'C', verb: 'Play', note: 'High card for $50, $250 or $1,000', run: casino },
+    { key: 'Casino Orla', zone: 4, at: spot(4, 5, 's'), glyph: 'C', verb: 'Go in', note: 'High card for up to $1,000 a hand, and slots', room: 'casino' },
     { key: 'Pier fishing', zone: 4, at: { x: 274, z: D + 126 }, glyph: 'L', verb: 'Fish', note: 'Three casts off the end of the pier', run: () => fish('pier', 0) },
     { key: 'Bay sprint', zone: 4, at: PLACES.race, glyph: 'R', verb: 'Race', note: 'Ten gates round the city against three rivals', run: () => race('Bay sprint', { gates: N([5, 8], [8, 8], [8, 6], [8, 4], [6, 4], [3, 4], [3, 3], [1, 4], [1, 7], [5, 7]), loan: 'sports', rivals: ['sports', 'coupe', 'coupe'], cruise: 22, par: 100, pay: 1100 }), r: 3.4 },
     { key: 'Harbour regatta', zone: 5, at: { x: W + SHORE - 4, z: 330 }, glyph: 'R', verb: 'Race', note: 'By boat, round the breakwater. Beat 80 seconds', run: () => race('Harbour regatta', { gates: [{ x: 700, z: 430 }, { x: 690, z: 600 }, { x: 540, z: 650 }, { x: 330, z: 668 }, { x: 540, z: 640 }, { x: 740, z: 540 }, { x: 760, z: 300 }, { x: 676, z: 330 }], loan: 'boat', rivals: [], cruise: 24, raw: true, r: 20, par: 80, pay: 900 }) },
@@ -149,11 +125,11 @@ function build() {
     { key: 'Jetty fishing', zone: 6, at: { x: -402, z: 508 }, glyph: 'L', verb: 'Fish', note: 'Bigger water, bigger fish. There’s a swordfish', run: () => fish('isla', 0) },
     { key: 'Maple rally', zone: 7, at: { x: 206, z: -532 }, glyph: 'R', verb: 'Race', note: 'Suburban streets at a speed the residents’ association dislikes', run: () => race('Maple rally', { gates: R('m3', 'm4', 'm2', 'm6', 'm5', 'm1', 'm3', 'm4', 'm2'), loan: 'coupe', rivals: ['sedan', 'pickup', 'coupe'], cruise: 19, par: 110, pay: 800 }) },
     { key: 'Maple hoops', zone: 7, at: side(maple), glyph: 'H', verb: 'Shoot hoops', note: 'Ten shots. The nets are new', run: () => hoops(maple) },
-    { key: 'House call', zone: 7, at: { x: houseA.x, z: houseA.z }, glyph: 'H', verb: 'Case the house', note: 'They’re away. Probably', run: () => burgle('House call', houseA) },
-    { key: 'Skydive', zone: 8, at: { x: 668, z: -384 }, glyph: 'J', verb: 'Jump ($50)', note: 'Four hundred metres, one ring to land in', run: () => { const to = pick([{ x: 800, z: -520 }, { x: 330, z: D + 48 }, { x: 368, z: 125 }]); const x = to.x - 225, z = to.z + 70; return jump({ x, y: 400, z, h: headingTo(x, z, to.x, to.z) }, to, 50); } },
+    { key: 'House call', zone: 7, at: { x: houseA.x, z: houseA.z }, glyph: 'H', verb: 'Break in', note: 'Walk softly. Somebody’s asleep upstairs, or near enough', run: () => burgle(room('call'), enter) },
+    { key: 'Skydive', zone: 8, at: { x: PARK.x - 1, z: PARK.z + 3.4 }, glyph: 'J', verb: 'Talk to June', note: 'Ride up in the back of June’s plane and pick your moment. $50', run: skydive },
     { key: 'Runway drag', zone: 8, at: { x: 604, z: -585 }, glyph: 'R', verb: 'Race', note: 'Four hundred metres, one rival, no corners', run: () => race('Runway drag', { gates: [{ x: 780, z: -585 }, { x: 950, z: -585 }], loan: 'sports', rivals: ['sports'], cruise: 32, raw: true, r: 20, par: 20, pay: 500 }), r: 4 },
     { key: 'Gull 172', zone: 8, at: { x: HANGAR.x - 9, z: HANGAR.z }, glyph: 'P', verb: 'How to fly', note: 'A plane with the keys in it. Fly through five rings', run: rings },
-    { key: 'Mast jump', zone: 9, at: { x: -309, z: -826 }, glyph: 'J', verb: 'Climb and jump', note: 'Off the radio mast and out over the east face', run: () => jump({ x: -290, y: floorY(-300, -838) + 52, z: -824, h: 1.31 }, { x: -108, z: -775 }, 0) },
+    { key: 'Mast jump', zone: 9, at: { x: -309, z: -826 }, glyph: 'J', verb: 'Climb the mast', note: 'Fifty metres of ladder, and the east face below', run: () => mast({ x: -288, z: -824 }, { x: -108, z: -775 }) },
     { key: 'Ridge descent', zone: 9, at: { x: -352, z: -806 }, glyph: 'R', verb: 'Race', note: 'Summit to sea. The barriers are decorative', run: () => race('Ridge descent', { gates: R('r3', 'w2', 'w1', 'iron'), loan: 'jeep', rivals: ['jeep', 'coupe', 'pickup'], cruise: 19, par: 130, pay: 1300 }) },
   ];
 }
@@ -190,7 +166,7 @@ const EVENTS: Record<string, (s: { x: number; y: number; z: number; h: number })
 };
 function updateEvents(dt: number) {
   if (ev) { if (G.mode === 'down' || (inJob() && event.name !== '' && evMark && free())) { evEnd(); return; } try { const r = ev.next(dt); if (r.done) evEnd(); } catch (e) { if (!(e instanceof Fail)) throw e; evEnd(); } return; }
-  if (inJob() || G.war || wanted() || G.dive || G.cut || G.player.car?.def.kind || pos().y - floorY(pos().x, pos().z, 1e9) > 3) return; evT -= dt; if (evT > 0) return; const p = pos(), l = slotsAround(p.x, p.z, 38, 95).filter(s => Math.abs(s.y - p.y) < 9 && !['freeway', 'ramp', 'bridge'].includes(edges[s.e].kind)); if (!l.length) { evT = 15; return; } const names = Object.keys(EVENTS).filter(k => k !== last); last = pick(names); event.name = last; ev = EVENTS[last](pick(l));
+  if (inJob() || G.room || G.war || wanted() || G.dive || G.cut || G.player.car?.def.kind || pos().y - floorY(pos().x, pos().z, 1e9) > 3) return; evT -= dt; if (evT > 0) return; const p = pos(), l = slotsAround(p.x, p.z, 38, 95).filter(s => Math.abs(s.y - p.y) < 9 && !['freeway', 'ramp', 'bridge'].includes(edges[s.e].kind)); if (!l.length) { evT = 15; return; } const names = Object.keys(EVENTS).filter(k => k !== last); last = pick(names); event.name = last; ev = EVENTS[last](pick(l));
 }
 let last = ''; export function forceEvent(k: string) { if (ev) evEnd(); const p = pos(); event.name = k; ev = EVENTS[k](pick(slotsAround(p.x, p.z, 25, 70))); }
 
@@ -205,13 +181,13 @@ export const doors = (from = -1): ui.Row[] => [{ name: 'Safehouse', at: PLACES.h
 /* ------------------------------------------------------------------ set-up and per-frame */
 
 export function initActivities() {
-  build(); const tg = new Geo(); tg.box(0, -0.16, 0, 0.5, 0.32, 0.09, 0x2f8f8f); tg.box(0, -0.03, 0, 0.42, 0.16, 0.1, 0xf4ead8); for (const s of [-0.1, 0.1]) tg.add(new THREE.CylinderGeometry(0.035, 0.035, 0.11, 8).rotateX(Math.PI / 2), 0x26232c, s, 0.05, 0); tg.add(new THREE.TorusGeometry(0.55, 0.035, 5, 22).rotateX(Math.PI / 2), 0x7fd6c2, 0, -0.5, 0); tapeMesh = new THREE.InstancedMesh(tg.build(), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x1d5a55 }), TAPES.length); tapeMesh.frustumCulled = false; tapeMesh.count = 0; world3d.add(tapeMesh); for (const t of TAPES) { const s = { x: t.x, z: t.z }; pushOut(s, 0.9, floorY(s.x, s.z)); spots.push({ ...s, y: floorY(s.x, s.z) }); }
+  build(); { const f = (k: string) => ACTIVITIES.find(a => a.key === k)!.at; initIndoors(f('Villa job'), f('House call'), spot(1, 6, 'e'), spot(4, 5, 's')); } initSky(); const tg = new Geo(); tg.box(0, -0.16, 0, 0.5, 0.32, 0.09, 0x2f8f8f); tg.box(0, -0.03, 0, 0.42, 0.16, 0.1, 0xf4ead8); for (const s of [-0.1, 0.1]) tg.add(new THREE.CylinderGeometry(0.035, 0.035, 0.11, 8).rotateX(Math.PI / 2), 0x26232c, s, 0.05, 0); tg.add(new THREE.TorusGeometry(0.55, 0.035, 5, 22).rotateX(Math.PI / 2), 0x7fd6c2, 0, -0.5, 0); tapeMesh = new THREE.InstancedMesh(tg.build(), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x1d5a55 }), TAPES.length); tapeMesh.frustumCulled = false; tapeMesh.count = 0; world3d.add(tapeMesh); for (const t of TAPES) { const s = { x: t.x, z: t.z }; pushOut(s, 0.9, floorY(s.x, s.z)); spots.push({ ...s, y: floorY(s.x, s.z) }); }
   ball = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 9), new THREE.MeshLambertMaterial({ color: 0xe0702a })); ball.visible = false; ball.castShadow = true; hoop = new THREE.Mesh(new THREE.TorusGeometry(15, 0.7, 6, 36), new THREE.MeshBasicMaterial({ color: 0xf7c948, fog: false })); hoop.visible = false; world3d.add(ball, hoop);
   const mk = (s: XZ, label: string, verb: string, color: number, glyph: string, act: () => void, show: () => boolean = free, r = 1.8, big = false) => addMarker({ x: s.x, z: s.z, r, label, verb, color, glyph, act, show, big });
   MISSIONS.forEach(m => mk(m.at, `${m.who}: ${m.name}`, 'Talk', 0xff5a3c, '!', () => { const n = m.need?.(); if (n) { ui.toast(n); say(m.who.split(' ')[0], 'Not yet. Get some more of the bay behind you first.'); return; } if (G.player.car) { ui.toast('Get out and talk'); return; } const who = G.people.find(q => q.cast && q.name === m.who.split(' ')[0]) ?? G.partner; start((function* (): Job { if (who) { const p = G.player, dx = p.x - who.x, dz = p.z - who.z, l = Math.hypot(dx, dz) || 1; if (l < 1.5) { p.x = who.x + (dx / l) * 1.7; p.z = who.z + (dz / l) * 1.7; } if (G.partner && G.partner !== who) { const q = G.partner; q.x = p.x + (dz / l) * 1.2; q.z = p.z - (dx / l) * 1.2; q.y = p.y; q.h = Math.atan2(who.x - q.x, who.z - q.z); } } yield* scene(who, m.intro()); yield* m.run(); })(), m.name, { pay: m.pay, respect: m.respect, story: true, kind: '' }); }, () => free() && nextMission() === m, 2.4, true));
-  mk(PLACES.home, 'Safehouse', 'Go in', 0x7fd6c2, 'S', home); mk(PLACES.diner, 'Dee’s Diner', 'Eat', 0xffa6b8, 'D', diner); for (const g of [PLACES.guns, PLACES.guns2, PLACES.guns3]) mk(g, 'Pawn & Arms', 'Shop', 0xf7c948, 'G', gunShop, () => G.mode !== 'down'); for (const g of [PLACES.spray, PLACES.spray2, PLACES.spray3]) mk(g, 'Spray & Go', 'Respray', 0x8fc7ff, 'P', spray, () => G.mode !== 'down', 3.4); mk(PLACES.chop, 'Cut-Price Chop', 'Sell car', 0xd9b48f, 'C', chop, free, 3.4);
-  for (const a of ACTIVITIES) mk(a.at, a.key, a.verb, 0xc9f27b, a.glyph, () => start(a.run(), a.key, { key: a.key, kind: a.note }), free, a.r ?? 1.9);
-  BUSINESSES.forEach((b, i) => mk(b.at, b.name, 'Look inside', 0xffd9a0, '$', () => buy(i), free)); TILLS.forEach((t, i) => mk(t.at, t.name, 'Hold it up', 0xff9d8a, 'T', () => start(holdUp(i), `Hold-up: ${t.name}`, { respect: 8, key: `Till ${i}`, kind: 'Keep the gun on the clerk' }), () => free() && G.time > (tillAt[i] ?? 0) && wanted() === 0));
+  const open = () => G.mode !== 'down' && !G.room, into = (id: string) => () => enter(room(id)); mk(PLACES.home, 'Safehouse', 'Go in', 0x7fd6c2, 'S', into('home'), open); mk(PLACES.diner, 'Dee’s Diner', 'Go in', 0xffa6b8, 'D', into('diner'), open); [PLACES.guns, PLACES.guns2, PLACES.guns3].forEach((g, i) => mk(g, 'Pawn & Arms', 'Go in', 0xf7c948, 'G', into('guns' + i), open)); for (const g of [PLACES.spray, PLACES.spray2, PLACES.spray3]) mk(g, 'Spray & Go', 'Respray', 0x8fc7ff, 'P', spray, () => G.mode !== 'down', 3.4); mk(PLACES.chop, 'Cut-Price Chop', 'Sell car', 0xd9b48f, 'C', chop, free, 3.4);
+  for (const a of ACTIVITIES) mk(a.at, a.key, a.verb, 0xc9f27b, a.glyph, a.room ? into(a.room) : () => { if (underFire()) { ui.toast('Not while somebody’s after you'); sfx.deny(); return; } start(a.run!(), a.key, { key: a.key, kind: a.note }); }, a.room ? open : () => free() && !G.room, a.r ?? 1.9);
+  BUSINESSES.forEach((b, i) => mk(b.at, b.name, 'Business', 0xffd9a0, '$', () => buy(i), free)); TILLS.forEach((t, i) => mk(t.at, t.name, 'Go in', 0xff9d8a, 'T', into('till' + i), () => open() && (free() || wanted() > 0)));
   DISTRICTS.forEach((d, i) => mk(d.hq, `${d.name} corner`, 'Take over', 0xd58bff, 'X', () => startWar(i), () => free() && !G.war && G.save.jobs.length >= 4 && G.save.turf[i] !== 0, 2.6));
   cab = addMarker({ x: 0, z: 0, r: 3, label: '', verb: 'Start a shift', color: 0, glyph: '', silent: true, show: () => free() && G.player.car?.type === 'taxi' && wanted() === 0, act: () => start(shift(), 'City Cab', { key: 'Taxi shift', kind: 'Get out whenever you’ve had enough' }) });
   onJobDone.push((k, story) => { if (story) post(...(NEWS[k] ?? ['VesperAlerts', 'Something happened. Police say it didn’t.'])); });
@@ -220,12 +196,12 @@ let cab: ReturnType<typeof addMarker>;
 const NEWS: Record<string, [string, string]> = { 'Late payers': ['OldMarketTalk', 'New bloke collecting for Dee. Carries the bat like an umbrella.'], 'Room for two': ['PierLife', 'Gunfight on the pleasure pier. The wheel didn’t stop. Neither did the queue.'], 'Your name on it': ['OldMarketTalk', 'Vipers are off the corner. You can buy milk again.'], 'The bookkeeper': ['VesperAlerts', 'Gold sedan destroyed Downtown. Commissioner Hale: “No significance whatsoever.”'], 'Page forty-one': ['NightJazzWren', 'If you sat in a hedge in Maple Grove tonight, call me. I have questions.'], 'Bay Savings': ['BaySavings', 'We are closed today for unscheduled ventilation.'], 'King of the bay': ['HaleForMayor', 'Crane’s gone. You’re welcome. A Cleaner Bay starts here.'], 'Dead air': ['NightJazzWren', 'Forty-one pages. Every name. I’ll read it again at four.'], 'Dog day': ['VesperAlerts', 'Captain Rusk on medical leave. The freeway is also on medical leave.'], 'High ground': ['PerlaBakery', 'Somebody left without paying for a coffee. Under the circumstances we’ll let it go.'], 'Paid in full': ['OldMarketTalk', 'Lights are off at Oskar’s. First time in thirty years.'], 'Last flight': ['KestrelAirTours', 'Flights resume Tuesday. Please ignore the crater.'], Sunset: ['PierLife', 'Two people went round nine times tonight. We didn’t have the heart.'] };
 
 /** People with names wait at their spots whenever you're around. */
-function updateCast() { for (const c of CAST) { const on = away(c.at) < 100 && (!c.show || c.show()), q = G.people.find(k => k.cast && k.name === c.name); if (on && !q) { const n = new Person('civ', c.at.x + Math.sin(c.h) * -0.9, c.at.z + Math.cos(c.h) * -0.9, c.h, c.look, 999); n.cast = true; n.name = c.name; n.mission = false; n.crew = false; pushOut(n, 0.4, floorY(n.x, n.z)); addPerson(n); } else if (q && !on) q.gone = true; } }
+function updateCast() { for (const c of CAST) { const on = away(c.at) < 100 && (!c.show || c.show()) && !(c.name === 'June' && G.perch), q = G.people.find(k => k.cast && k.name === c.name); if (on && !q) { const n = new Person('civ', c.at.x + Math.sin(c.h) * -0.9, c.at.z + Math.cos(c.h) * -0.9, c.h, c.look, 999); n.cast = true; n.name = c.name; n.mission = false; n.crew = false; pushOut(n, 0.4, floorY(n.x, n.z)); addPerson(n); } else if (q && !on) q.gone = true; } }
 const BANTER: Record<number, string[]> = { 0: ['Every house up here has a camera and no friends.', 'Imagine the hill in the rain.'], 1: ['I hate it down here. Everybody walks like they’re late for a better person.'], 2: ['My uncle worked the foundry. He still coughs orange.'], 3: ['Mateo’s flat was on that street. They’ve painted the door.', 'Buy me noodles later.'], 4: ['Slow down, that’s the good bakery.', 'One spin on the wheel. That’s all I ask.'], 5: ['Smells like diesel and secrets.'], 6: ['I could live here. Badly, but I could live here.', 'Tito says the sea’s wrong today.'], 7: ['They all have the same lamp. Look. Same lamp.', 'If we lived here we’d be dead of politeness.'], 8: ['You ever flown one of those? No? Good. Do it anyway.'], 9: ['Radio’s clearer up here.', 'Don’t look down. I looked down.'] };
 let talkT = 60, castT = 0;
 export function updateActivities(dt: number) {
-  castT -= dt; if (castT <= 0) { castT = 0.5; updateCast(); } for (const m of dropLater.splice(0)) killMarker(m); if (G.player.car?.type === 'taxi') { const o = pos(); cab.x = o.x; cab.z = o.z; } updateTapes(); updateEvents(dt);
+  castT -= dt; if (castT <= 0) { castT = 0.5; updateCast(); } updateRooms(dt); updateSky(dt); for (const m of dropLater.splice(0)) killMarker(m); if (G.player.car?.type === 'taxi') { const o = pos(); cab.x = o.x; cab.z = o.z; } updateTapes(); updateEvents(dt);
   if (G.partner && free() && !G.cut && !wanted() && G.partner.down <= 0 && (talkT -= dt) <= 0) { talkT = rnd(70, 130); say(other(), pick(BANTER[G.district] ?? BANTER[3])); }
 }
 import { removeMarker as killMarker } from './game';
-export function resetActivities() { if (ev) evEnd(); evT = 70; tillAt.length = 0; }
+export function resetActivities() { if (ev) evEnd(); evT = 70; resetRooms(); resetIndoors(); resetSky(); }

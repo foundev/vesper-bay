@@ -2,17 +2,19 @@
 import { DISTRICTS, GANGS, PLACES, spot, type WeaponId } from './config';
 import { G, INES, addCar, addCash, addChaser, addCrew, addGang, addPerson, addRespect, crime, giveWeapon, joinPartner, lead, other, pos, setRoute, startWar, wanted } from './game';
 import { env, puff } from './gfx';
-import { Fail, actor, allDown, away, choose, goTo, guards, hold, missionCar, nearest, say, scene, timing, until, wait, type Job, type XZ } from './jobs';
+import { Fail, actor, allDown, away, choose, goTo, guards, hold, missionCar, nearest, say, scene, until, wait, type Job, type XZ } from './jobs';
 import { dist, rnd } from './math';
 import { Person, civLook, type Look } from './people';
 import { edges, field, floorY, gid, nearestLane, node, nodes } from './roads';
+import { bankJob, crackShowHome } from './indoors';
+import { enter } from './rooms';
 import * as ui from './ui';
 import { wheel } from './world';
 
 /* ------------------------------------------------------------------ people you meet */
 
 const look = (o: Partial<Look>): Look => ({ build: 0, fit: 'shirt', hairS: 'crop', hatS: null, beard: null, coat: 0xf2e6cf, under: 0xffffff, legs: 0x2c2a33, shoes: 0x2f2626, skin: 0xd9a074, hair: 0x2a1a18, accent: 0x2f2b33, big: 1, ...o });
-const dee = { x: PLACES.diner.x, z: PLACES.diner.z + 8 }, oskar = { x: PLACES.chop.x + 9, z: PLACES.chop.z }, tito = { x: -402, z: 453 }, wren = { x: -322, z: -818 }, walt = { x: 214, z: -640 }, home = { x: PLACES.home.x + 9, z: PLACES.home.z }, june = { x: 640, z: -376 };
+const dee = { x: PLACES.diner.x, z: PLACES.diner.z + 8 }, oskar = { x: PLACES.chop.x + 9, z: PLACES.chop.z }, tito = { x: -402, z: 453 }, wren = { x: -322, z: -818 }, walt = { x: 214, z: -640 }, home = { x: PLACES.home.x + 9, z: PLACES.home.z }, june = { x: 633, z: -531 };
 export interface Cast { name: string; at: XZ; h: number; look: Look; show?: () => boolean }
 export const CAST: Cast[] = [
   { name: 'Dee', at: dee, h: Math.PI / 2, look: look({ build: 2, fit: 'dress', hairS: 'bob', coat: 0xc22f2f, skin: 0x7a4a30, hair: 0x9b979a, accent: 0xf4ead8, big: 0.97 }) },
@@ -69,10 +71,7 @@ const WRITTEN: Omit<Mission, 'chapter' | 'intro'>[] = [
     v.locked = true; say('Oskar', 'Beautiful. Help yourself to the top crate.'); giveWeapon('smg', 180); ui.toast('You got an SMG');
   } },
   { name: 'Bay Savings', who: 'Dee Marrow', at: dee, pay: 4000, respect: 160, need: own(2), *run() {
-    const b = PLACES.bank;
-    yield* goTo(b, 'Go to Bay Savings, Downtown', { label: 'Bank' }); say('Driller', 'Forty seconds. Keep them off me!'); crime(165); const clock = { t: 41 }; let away = 0;
-    yield* until('Stay by the doors until the vault opens', () => clock.t <= 1, { clock, goal: () => b, fail: () => { away = dist(pos().x, pos().z, b.x, b.z) > 24 ? away + 1 : 0; return away > 240 && 'You left the driller behind'; } }); ui.timer(null);
-    say('Driller', 'It’s open! Go, go, go!'); yield* until('Lose the police', () => wanted() === 0); yield* goTo(PLACES.home, 'Take the money to the safehouse', { label: 'Safehouse' }); say('Dee', 'I counted it twice, for fun.');
+    yield* bankJob(enter); say('Dee', 'I counted it twice, for fun.');
   } },
   { name: 'King of the bay', who: 'Dee Marrow', at: dee, pay: 10000, respect: 400, need: own(4), *run() {
     const v = PLACES.villa, g = guards(3, v, 7, ['smg', 'pistol', 'shotgun', 'pistol']), b = addGang(3, v.x + 2, v.z, 'smg', { boss: true, mission: true }); b.name = 'Silas Crane';
@@ -117,8 +116,8 @@ const NEW: Omit<Mission, 'chapter' | 'intro'>[] = [
     h.gone = v.gone = true; say(I, 'That’s them. Hale and Locke. That’s who killed him.'); yield* goTo(dee, 'Take it back to Dee', { label: 'Dee' });
   } },
   { name: 'Open house', who: 'Walt Pim', at: walt, pay: 1800, respect: 90, *run() {
-    const s = { x: 352, z: -604 }; yield* goTo(s, 'Go to Kestrel’s show home in Maple Grove', { label: 'Show home' }); G.freeze = true; let miss = 0; for (let i = 0; i < 3; i++) { ui.objective(`Crack the safe: number ${i + 1} of 3`); while (!(yield* timing('Feel for the click', 2.1 + i * 0.7, 0.26 - i * 0.04))) { if (++miss > 3) { G.freeze = false; crime(75); throw new Fail('The alarm went off'); } ui.toast(`Too heavy. ${4 - miss} tries left`); } } G.freeze = false;
-    say(me(), 'Blueprints. Old Market, levelled. A motorway straight through the diner.'); say(you(), 'Theo. There are headlights outside.'); const g = guards(5, { x: s.x, z: s.z + 26 }, 5, ['smg', 'pistol', 'shotgun'], true); addChaser('gang', 5); yield* until('Fight your way out', allDown(g), { goal: nearest(g) }); yield* goTo(dee, 'Show Dee the plans', { label: 'Dee' });
+    const s = { x: 352, z: -604 }; yield* crackShowHome(enter);
+    say(me(), 'Blueprints. Old Market, levelled. A motorway straight through the diner.'); say(you(), 'There are headlights outside.'); yield* until('Leave by the front door', () => !G.room, { goal: () => s }); const g = guards(5, { x: s.x, z: s.z + 26 }, 5, ['smg', 'pistol', 'shotgun'], true); addChaser('gang', 5); yield* until('Fight your way out', allDown(g), { goal: nearest(g) }); yield* goTo(dee, 'Show Dee the plans', { label: 'Dee' });
   } },
   { name: 'The ferryman', who: 'Tito Vale', at: tito, pay: 2400, respect: 110, *run() {
     yield* until('Take Tito’s boat', () => G.player.car?.def.kind === 'boat', { goal: () => ({ x: -397, z: 502 }) }); const b = G.player.car!; b.mission = true; const route: XZ[] = [{ x: -330, z: 610 }, { x: -60, z: 640 }, { x: 250, z: 664 }, { x: 560, z: 636 }, { x: 676, z: 560 }, { x: 672, z: 350 }], bad = () => (b.wreck || b.gone) && 'The boat went down', chase: ReturnType<typeof addCar>[] = [];

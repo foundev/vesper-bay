@@ -24,7 +24,7 @@ const KEYS: Key[] = [
   { t: 0.8, top: 0x3f8fc4, hor: 0xcfe9ea, sun: 0xfff0d2, si: 3.3, sky: 0xe6f3f7, gnd: 0xa58f86, hi: 1.6, night: 0, el: 0.95, sea: 0x22a0aa },
 ];
 const cA = new THREE.Color(), cB = new THREE.Color();
-export const env = { t: 0, night: 0 };
+export const env = { inside: false, t: 0, night: 0 };
 const mix = (o: THREE.Color, a: number, b: number, k: number) => o.copy(cA.set(a)).lerp(cB.set(b), k);
 
 export const quality = { ratio: 1, max: 1, shadows: true, auto: true };
@@ -101,9 +101,10 @@ export function updateEnv(dt: number, fx: number, fz: number, fy = 0) {
   env.night = lerp(a.night, b.night, k); U.stars.value = clamp(env.night * 2 - 1, 0, 1);
   fog.color.copy(U.hor.value); (hills.material as THREE.MeshBasicMaterial).color.copy(U.hor.value).lerp(U.top.value, 0.35);
   const el = lerp(a.el, b.el, k); dir.set(-0.72 * Math.cos(el), Math.sin(el), 0.69 * Math.cos(el)).normalize();
+  if (env.inside) { sun.color.set(0xfff0d8); sun.intensity = 1.5; hemi.color.set(0xfff4e2); hemi.groundColor.set(0xc9b39c); hemi.intensity = 2; dir.set(0.32, 0.9, -0.3).normalize(); }
   U.sunDir.value.copy(dir);
   const cell = 96 / 1024 * 4, x = Math.round(fx / cell) * cell, z = Math.round(fz / cell) * cell;   // snap so shadows don't shimmer
-  sun.target.position.set(x, Math.round(fy / 4) * 4, z); sun.position.copy(dir).multiplyScalar(150).add(sun.target.position);
+  sun.target.position.set(x, Math.round(fy / 4) * 4, z); sun.position.copy(dir).multiplyScalar(env.inside ? 26 : 150).add(sun.target.position);
   for (const m of nightMats) m.emissiveIntensity = env.night * 0.95; signMat.m.emissiveIntensity = 0.12 + env.night * 0.75;
   lampGlow.visible = env.night > 0.3; (lampGlow.material as THREE.MeshBasicMaterial).opacity = clamp((env.night - 0.3) * 0.8, 0, 0.55);
   sky.position.copy(camera.position);

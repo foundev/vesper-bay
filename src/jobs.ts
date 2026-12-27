@@ -61,7 +61,7 @@ export function* hold(label: string, secs: number, ok: () => boolean, o: Opt = {
 let job: { gen: Job; name: string; pay: number; respect: number; story: boolean; key: string } | null = null;
 export function start(gen: Job, name: string, o: { pay?: number; respect?: number; story?: boolean; key?: string; kind?: string } = {}) { if (job) return; if (G.war) { ui.toast('Finish the turf fight first'); return; } ui.hush(); job = { gen, name, pay: o.pay ?? 0, respect: o.respect ?? 0, story: !!o.story, key: o.key ?? name }; G.mission = true; if (o.kind !== '') ui.banner(name, o.kind ?? (o.story ? 'Story job' : 'Side job')); }
 export function tidy() {
-  job = null; G.mission = false; G.goal = null; G.cut = null; G.freeze = false; G.seat = null; G.speaker = ''; G.range = false; ui.film(false); ui.meter('', 0, 0, 0); ui.progress('', 0); ui.objective(''); ui.timer(null); for (const m of temp.splice(0)) removeMarker(m);
+  job = null; G.mission = false; G.goal = null; G.cut = null; G.freeze = false; G.seat = null; G.speaker = ''; G.range = false; G.perch = null; G.player.act = ''; ui.film(false); ui.meter('', 0, 0, 0); ui.progress('', 0); ui.objective(''); ui.timer(null); for (const m of temp.splice(0)) removeMarker(m);
   for (const q of G.people) { if (q.dummy) q.gone = true; if (q.mission) { q.mission = false; q.hold = false; if (q.side === 'gang') q.hostile = false; } } for (const c of G.cars) if (c.mission) { c.mission = false; if (c.role === 'flee' || c.role === 'racer') { c.role = 'traffic'; c.cruise = 1; c.e = -1; c.gps = null; c.to = null; } if (c.role === 'derby' || c.role === 'scripted') c.gone = true; }
 }
 export function abandon() { tidy(); ui.hush(); }

@@ -26,7 +26,7 @@ export function loadSave(): SaveData | null { try { const s = JSON.parse(localSt
   if (s.map !== 2) { const f = freshSave(); Object.assign(n, { map: 2, x: f.x, z: f.z, found: [] }); n.guns = { ...s.guns, pistol: (s.guns.pistol ?? 0) + 48 }; }   // saves from the first, smaller map keep everything but their position
   if (!s.jobs) { n.jobs = OLD_JOBS.slice(0, s.story); n.looks = [s.look, null]; }
   n.turf = DISTRICTS.map((d, i) => s.turf[i] ?? d.gang); return n; } catch { return null; } }
-export function writeSave() { if (!G.ready) return; const p = G.player, s = G.save; s.x = p.car ? p.car.x : p.x; s.z = p.car ? p.car.z : p.z; s.hp = Math.max(30, p.hp); s.weapon = p.weapon; s.t = env.t; s.crew = G.people.filter(q => q.crew && !q.dead && q !== G.partner).length; s.story = s.jobs.length; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private browsing: play on without saving */ } }
+export function writeSave() { if (!G.ready) return; const p = G.player, s = G.save; const o0 = G.room ? G.room.at : p.car ?? p; s.x = o0.x; s.z = o0.z; s.hp = Math.max(30, p.hp); s.weapon = p.weapon; s.t = env.t; s.crew = G.people.filter(q => q.crew && !q.dead && q !== G.partner).length; s.story = s.jobs.length; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private browsing: play on without saving */ } }
 
 export const YOU: Look = { build: 0, fit: 'jacket', hairS: 'swept', hatS: null, beard: 'stubble', coat: 0xd94a30, under: 0xf4ead8, legs: 0x2f3548, shoes: 0xf4ead8, skin: 0xd9a074, hair: 0x2a1a18, accent: 0x2f2b33, big: 1.03 };
 export const INES: Look = { build: 1, fit: 'jacket', hairS: 'tail', hatS: null, beard: null, coat: 0x2f8f8f, under: 0x26232c, legs: 0x26232c, shoes: 0xd94a30, skin: 0xa56b45, hair: 0x1d1517, accent: 0xf0b23a, big: 0.98 };
@@ -38,10 +38,12 @@ export const G = {
   heat: 0, unseen: 0, seen: false, bust: 0, hurtT: 9, target: null as Person | Car | null,
   waypoint: null as { x: number; z: number } | null, goal: null as { x: number; z: number } | null,
   war: null as { d: number; wave: number; foes: Person[]; t: number } | null,
-  shake: 0, mission: false, shells: [] as Shell[], scope: false, slow: false, mirror: false, dry: { x: 0, z: 0 }, partner: null as Person | null, cut: null as Cut | null, dive: null as Dive | null, freeze: false, speaker: '', range: false, seat: null as (() => { x: number; y: number; z: number }) | null, saved: -999, desc: '', descKey: '', jumpT: 0, jump: -1, near: null as Marker | null, nearCar: null as Car | null, district: -1, downT: 0,
+  shake: 0, mission: false, shells: [] as Shell[], scope: false, slow: false, mirror: false, dry: { x: 0, z: 0 }, partner: null as Person | null, cut: null as Cut | null, dive: null as Dive | null, perch: null as Perch | null, room: null as { at: { x: number; z: number }; y: number } | null, engine: 0, freeze: false, speaker: '', range: false, seat: null as (() => { x: number; y: number; z: number }) | null, saved: -999, desc: '', descKey: '', jumpT: 0, jump: -1, near: null as Marker | null, nearCar: null as Car | null, district: -1, downT: 0,
 };
 /** A staged shot: the camera sits at (x, y, z) looking at (tx, ty, tz) while people talk. */
 export interface Cut { x: number; y: number; z: number; tx: number; ty: number; tz: number; fov?: number }
+/** Somewhere high up that you're about to step off: a mast, or an aeroplane's door. */
+export interface Perch { x: number; y: number; z: number; ok: boolean; label: string; leave: string; go: boolean; quit: boolean; cam?: { x: number; y: number; z: number } }
 export interface Dive { open: boolean; t: number; vy: number }
 interface Shell { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; rocket: boolean; by: Person; dmg: number }
 export const cam = { yaw: 0, pitch: 0.22, dist: 5, idle: 9, x: 0, y: 5, z: 0, ground: 0 };
@@ -57,7 +59,7 @@ export function crime(n: number, cap = 9) { const before = wanted(); if (cap <= 
 
 /* ------------------------------------------------------------------ markers */
 
-export interface Marker { x: number; z: number; r: number; label: string; verb: string; color: number; glyph: string; show: () => boolean; act: () => void; beacon: Beacon | null; big?: boolean; silent?: boolean }
+export interface Marker { x: number; z: number; r: number; label: string; verb: string; color: number; glyph: string; show: () => boolean; act: () => void; beacon: Beacon | null; big?: boolean; silent?: boolean; y?: number }
 export const markers: Marker[] = [];
 export function addMarker(m: Omit<Marker, 'beacon'>): Marker { const k = { ...m, beacon: null }; markers.push(k); return k; }
 export function removeMarker(m: Marker) { if (m.beacon) dropBeacon(m.beacon); m.beacon = null; const i = markers.indexOf(m); if (i >= 0) markers.splice(i, 1); }
@@ -65,9 +67,9 @@ function updateMarkers() {
   const p = pos(); G.near = null; let best = 1e9;
   for (const m of markers) {
     const on = m.show(), d = dist(p.x, p.z, m.x, m.z);
-    if (on && d < 130 && !m.silent) { m.beacon ??= makeBeacon(m.color, m.r, m.label); const b = m.beacon; b.group.visible = true; b.group.position.set(m.x, floorY(m.x, m.z), m.z); b.ring.scale.y = 1 + Math.sin(G.time * 3) * 0.15; const s = clamp(d / 14, 0.75, 3.2); b.label.scale.set(4.2 * s, 0.79 * s, 1); b.label.position.y = 2.5 + s * 0.7; b.label.visible = d < 90; }
+    if (on && d < 130 && !m.silent) { m.beacon ??= makeBeacon(m.color, m.r, m.label); const b = m.beacon; b.group.visible = true; b.group.position.set(m.x, m.y ?? floorY(m.x, m.z), m.z); b.ring.scale.y = 1 + Math.sin(G.time * 3) * 0.15; const s = m.y !== undefined ? 0.36 : clamp(d / 14, 0.75, 3.2); b.label.scale.set(4.2 * s, 0.79 * s, 1); b.label.position.y = m.y !== undefined ? 1.95 : 2.5 + s * 0.7; b.label.visible = d < 90 && (m.y === undefined || Math.hypot(cam.x - m.x, cam.z - m.z) > 2.6); }
     else if (m.beacon) { dropBeacon(m.beacon); m.beacon = null; }
-    if (on && d < m.r + (G.player.car ? 3.2 : 0.7) && d < best && Math.abs(p.y - floorY(m.x, m.z)) < 3) { best = d; G.near = m; }
+    if (on && d < m.r + (G.player.car ? 3.2 : 0.7) && d < best && Math.abs(p.y - (m.y ?? floorY(m.x, m.z))) < 3) { best = d; G.near = m; }
   }
 }
 
@@ -79,7 +81,7 @@ export function addGang(gang: number, x: number, z: number, weapon: WeaponId, o:
   p.gang = gang; p.weapon = weapon; p.boss = !!o.boss; p.hostile = !!o.hostile; p.mission = !!o.mission; p.home = { x: pt.x, z: pt.z }; p.drop = o.boss ? 900 : Math.floor(rnd(15, 60)); return addPerson(p);
 }
 export function addCar(type: CarType, x: number, z: number, h: number, paint?: number, y = 1e9) { const c = new Car(type, x, z, h, paint, y); if (c.def.kind === 'boat') c.y = SEA + 0.18; G.cars.push(c); return c; }
-export function addCrew() { const p = G.player, a = rnd(6), q = addGang(0, p.x + Math.sin(a) * 2, p.z + Math.cos(a) * 2, G.save.story >= 5 ? 'smg' : 'pistol'); q.crew = true; q.home = null; q.hp = q.max = 130; q.drop = 0; return q; }
+export function addCrew() { const p = G.player, a = rnd(6), q = addGang(0, p.x + Math.sin(a) * 1.2, p.z + Math.cos(a) * 1.2, G.save.story >= 5 ? 'smg' : 'pistol'); q.crew = true; q.home = null; q.hp = q.max = 130; q.drop = 0; if (G.room) q.y = p.y; return q; }
 /* ------------------------------------------------------------------ the two of you */
 
 const lookOf = (w: number): Look => ({ ...(w ? INES : YOU), ...G.save.looks[w] });
@@ -91,12 +93,12 @@ export function joinPartner() {
   if (G.partner || !G.save.met) return; const p = G.player, q = new Person('player', p.x + 1.4, p.z - 1.2, p.h, lookOf(1 - G.save.who), 160 + bondLevel() * 40); q.y = p.y; q.gang = 0; q.crew = true; q.name = other(); q.weapon = G.save.story >= 6 ? 'rifle' : 'smg'; pushOut(q, 0.4, q.y); G.people.push(q); G.partner = q; G.save.together = true; if (p.car) q.car = p.car;
 }
 /** Quick trip between places you own. */
-export function travel(x: number, z: number) { const p = G.player; if (p.car) { p.car.driver = null; p.car = null; } for (const q of G.people) q.car = q.car && !q.crew ? q.car : null; p.x = x; p.z = z; p.y = floorY(x, z); p.vy = 0; pushOut(p, 0.5, p.y); cam.ground = p.y; for (const q of G.people) if (q.crew) { q.x = p.x + rnd(-2, 2); q.z = p.z + rnd(1, 2); q.y = p.y; q.vy = 0; } G.cars = G.cars.filter(c => c.mission); G.people = G.people.filter(q => q === p || q.crew || q.mission); G.time += 0; for (const q of slots) { q.car = null; q.wait = 0; } for (let i = 0; i < 60; i++) { popT = 0; populate(0.2); } }
+export function travel(x: number, z: number) { const p = G.player; G.room = null; p.act = ''; if (p.car) { p.car.driver = null; p.car = null; } for (const q of G.people) q.car = q.car && !q.crew ? q.car : null; p.x = x; p.z = z; p.y = floorY(x, z); p.vy = 0; pushOut(p, 0.5, p.y); cam.ground = p.y; for (const q of G.people) if (q.crew) { q.x = p.x + rnd(-2, 2); q.z = p.z + rnd(1, 2); q.y = p.y; q.vy = 0; } G.cars = G.cars.filter(c => c.mission); G.people = G.people.filter(q => q === p || q.crew || q.mission); G.time += 0; for (const q of slots) { q.car = null; q.wait = 0; } for (let i = 0; i < 60; i++) { popT = 0; populate(0.2); } }
 export function needPlane() { if (!plane || plane.gone || plane.wreck || dist(plane.x, plane.z, HANGAR.x, HANGAR.z) > 30) plane = addCar('plane', HANGAR.x, HANGAR.z, Math.PI / 2); }
 export function splitUp() { if (!G.partner) return; G.partner.gone = true; G.partner = null; G.save.together = false; }
 /** Swaps who you're playing. You trade places, so the camera cuts to wherever the other one is standing. */
 export function switchLead() {
-  const p = G.player, q = G.partner; if (!q || G.mode !== 'play' || G.cut || G.dive || G.seat) return; if (q.down > 0 || p.down > 0) { ui.toast('Not while someone’s on the floor'); return; }
+  const p = G.player, q = G.partner; if (!q || G.mode !== 'play' || G.cut || G.dive || G.seat || G.perch || q.fix || p.act) return; if (q.down > 0 || p.down > 0) { ui.toast('Not while someone’s on the floor'); return; }
   if (!p.car && !q.car) { for (const k of ['x', 'y', 'z', 'h'] as const) { const t = p[k]; p[k] = q[k]; q[k] = t; } cam.yaw = p.h; cam.ground = p.y; } const hp = p.hp / maxHp(); p.hp = clamp((q.hp / q.max) * maxHp(), 20, maxHp()); q.hp = clamp(hp * q.max, 20, q.max); const l = p.look; p.look = q.look; q.look = l; G.save.who = (1 - G.save.who) as 0 | 1; q.name = other(); p.name = lead(); sfx.swap(); ui.place(lead(), 0);
 }
 function updatePartner(dt: number) {
@@ -157,7 +159,7 @@ const guardGun = (d: number, k: number): WeaponId => { const s = DISTRICTS[d].st
 
 export function hostileTo(a: Person, b: Person) {
   if (a === b || b.dead) return false;
-  if (a.side === 'player') return (b.side === 'gang' && b.hostile) || (b.side === 'cop' && wanted() >= 2);
+  if (b.gang === -3 && a !== G.player) return false; if (a.side === 'player') return (b.side === 'gang' && b.hostile) || (b.side === 'cop' && wanted() >= 2);
   if (a.side === 'gang') return a.hostile && b.side === 'player';
   if (a.side === 'cop') return wanted() > 0 && (b === G.player || (b.crew && wanted() >= 2)) || (b.side === 'gang' && b.hostile);
   return false;
@@ -170,7 +172,7 @@ export function hurt(p: Person, dmg: number, by: Person | null) {
   if (p.cast) return; if (p.dummy) { p.dead = true; p.gone = true; sfx.ping(); burst(p.x, p.y + 1.2, p.z, 0xf4ead8, 8, 5, 0.06, 0.4); return; }
   if (p === G.partner && p.hp - dmg <= 0) { p.hp = p.max * 0.35; p.down = 7; ui.toast(`${p.name} is down. Give them a moment`); return; }
   if (p === G.player) {
-    if (G.mode !== 'play' || G.cut || G.freeze) return; G.hurtT = 0; ui.flash(); G.shake = Math.max(G.shake, 0.25);
+    if (G.mode !== 'play' || G.cut || G.freeze || G.perch) return; G.hurtT = 0; ui.flash(); G.shake = Math.max(G.shake, 0.25);
     const a = Math.min(G.save.armor, dmg * 0.7); G.save.armor -= a; p.hp -= dmg - a; if (p.hp <= 0 && G.partner && G.partner.down <= 0 && bondLevel() >= 1 && (bondLevel() >= 4 || G.time - G.saved > 90) && dist(G.partner.x, G.partner.z, p.x, p.z) < 45 && !p.car) { G.saved = G.time; p.hp = maxHp() * 0.45; p.down = 2; ui.toast(`${G.partner.name} drags you back up`); return; } if (p.hp <= 0) { p.hp = 0; p.dead = true; goDown('Lights out', 'Patched up at the safehouse'); } return;
   }
   p.hp -= dmg;
@@ -194,11 +196,11 @@ function meleeHit(a: Person) {
 export function shoot(a: Person, h: number, slope = 0) {
   const w = WEAPONS[a.weapon]; if (w.mode === 'throw' || w.mode === 'rocket') { launch(a, h, slope, w.mode === 'rocket'); return; }
   const own = a.car, ox = (own ?? a).x + Math.sin(h) * 0.7, oz = (own ?? a).z + Math.cos(h) * 0.7, oy = (own ? own.y + 1.15 : a.y + 1.38); a.aim = 0.6; a.kick = 1; a.pitch = Math.atan(slope);
-  const p = pos(); sfx.shot(a.weapon, dist(p.x, p.z, ox, oz)); puff(ox + Math.sin(h) * 0.5, oy, oz + Math.cos(h) * 0.5, 0xffd98a, { vy: 0, s: 0.2, grow: 0.1, max: 0.06 });
+  const reach = w.range / Math.hypot(1, slope), p = pos(); sfx.shot(a.weapon, dist(p.x, p.z, ox, oz)); puff(ox + Math.sin(h) * 0.5, oy, oz + Math.cos(h) * 0.5, 0xffd98a, { vy: 0, s: 0.2, grow: 0.1, max: 0.06 });
   const mul = a === G.player ? 1 : a.side === 'player' ? 0.7 : 0.34;
   for (let i = 0; i < w.pellets; i++) {
     const spread = w.spread + (a === G.player ? 0 : 0.045 * a.accuracy), hh = h + rnd(-spread, spread), dx = Math.sin(hh), dz = Math.cos(hh), dy = slope + rnd(-spread, spread) * 0.5;
-    let t = castRay(ox, oy, oz, ox + dx * w.range, oy + dy * w.range, oz + dz * w.range) * w.range, wall = t < w.range - 0.01; let who: Person | null = null, car: Car | null = null;
+    let t = castRay(ox, oy, oz, ox + dx * reach, oy + dy * reach, oz + dz * reach) * reach, wall = t < reach - 0.01; let who: Person | null = null, car: Car | null = null;
     for (const q of G.people) { if (q === a || q.dead || q.car || (q.side === a.side && a.side !== 'civ')) continue; const f = (q.x - ox) * dx + (q.z - oz) * dz; if (f < 0 || f > t) continue; const hy = oy + dy * f; if (hy < q.y - 0.1 || hy > q.y + 2.1) continue; if (Math.abs((q.x - ox) * dz - (q.z - oz) * dx) < 0.48) { t = f; who = q; } }
     for (const c of G.cars) { if (c === own) continue; const f = (c.x - ox) * dx + (c.z - oz) * dz - 1; if (f < 0 || f > t) continue; const hy = oy + dy * f; if (hy < c.y - 0.3 || hy > c.y + c.def.roof + 0.4) continue; if (Math.abs((c.x - ox) * dz - (c.z - oz) * dx) < (c.def.L > 6 ? 2.2 : 1.25)) { t = f; car = c; who = null; } }
     const ex = ox + dx * t, ey = oy + dy * t, ez = oz + dz * t; shotLine(ox, oy, oz, ex, ey, ez);
@@ -253,7 +255,7 @@ export function giveWeapon(w: WeaponId, ammo: number, equip = true) { G.save.gun
 function findTarget() {
   const p = G.player, o = pos(), rng = Math.min(80, WEAPONS[p.weapon].range) + (p.car ? 6 : 2); let best: Person | Car | null = null, bs = 1e9;
   const test = (t: Person | Car, bias: number) => { const d = dist(o.x, o.z, t.x, t.z); if (d > rng || Math.abs(t.y - o.y) > Math.max(5, d * 0.5)) return; const a = Math.abs(angDiff(cam.yaw, headingTo(o.x, o.z, t.x, t.z))); if (a > (p.car ? 1.5 : d < 6 ? 1.6 : 0.85)) return; const s = d * 0.05 + a * 1.6 + bias - (t === G.target ? 0.5 : 0); if (s < bs && clearLine(o, t)) { bs = s; best = t; } };
-  for (const q of G.people) if (q !== p && !q.dead && !q.car && q.side !== 'player') test(q, hostileTo(p, q) ? 0 : q.side === 'gang' ? 1.4 : inp.fire ? 2.4 : 9);
+  for (const q of G.people) if (q !== p && !q.dead && !q.car && !q.cast && q.side !== 'player') test(q, hostileTo(p, q) ? 0 : q.side === 'gang' ? 1.4 : inp.fire ? 2.4 : 9);
   for (const c of G.cars) if (c !== p.car && !c.wreck && c.driver === 'ai' && (c.role === 'gang' || c.role === 'cop' || (c.role === 'flee' && c.mission))) test(c, c.role === 'cop' && wanted() < 2 ? 3 : 0.15);
   G.target = best;
 }
@@ -281,9 +283,10 @@ export function exitCar(c: Car, tumble = true) {
 
 function updatePlayer(dt: number) {
   const p = G.player, c = p.car; if (G.cut || G.freeze || G.seat) { inp.swap = inp.enter = inp.act = inp.switch = false; if (G.seat) { const s = G.seat(); p.x = s.x; p.y = s.y; p.z = s.z; p.vx = p.vz = p.vy = p.speed = 0; } else if (c) { c.throttle = c.forward > 1 ? -1 : 0; c.turn = 0; } else { p.vx = p.vz = p.speed = 0; } p.aim = 0; return; }
+  if (G.perch) { const k = G.perch; if (inp.act && k.ok) k.go = true; if (inp.enter) k.quit = true; inp.swap = inp.enter = inp.act = inp.switch = false; p.x = k.x; p.y = k.y; p.z = k.z; p.vx = p.vz = p.vy = p.speed = p.aim = 0; if (!k.cam) p.h += angDiff(p.h, cam.yaw) * ease(6, dt); return; }
   if (inp.switch) { inp.switch = false; switchLead(); } if (G.dive) { fall(p, dt); return; }
   p.cool -= dt; G.hurtT += dt; if (G.hurtT > 7 && p.hp < 60) p.hp = Math.min(60, p.hp + dt * 5);
-  if (!p.car && p.y < SEA - 0.4) { rescue(); ui.toast('You swam to the nearest road'); }
+  if (!p.car && p.y < SEA - 0.4 && !G.room) { rescue(); ui.toast('You swam to the nearest road'); }
   if (inp.swap) cycleWeapon();
   if (inp.enter) { if (c) exitCar(c); else if (G.nearCar) enterCar(G.nearCar); }
   G.scope = false;
@@ -332,7 +335,7 @@ function snipe(a: Person) {
 
 /** Moves someone, keeps them out of walls and water, and lets them fall off ledges. */
 function move(p: Person, dt: number) {
-  const ox = p.x, oz = p.z; p.x += p.vx * dt; p.z += p.vz * dt; pushOut(p, 0.36, p.y); if (p.y < 1 && surfaceY(p.x, p.z, p.y + 0.6) < SEA + 0.35) { p.x = ox; p.z = oz; }
+  const ox = p.x, oz = p.z; p.x += p.vx * dt; p.z += p.vz * dt; pushOut(p, 0.36, p.y); if (p.y < 1 && p.y > -30 && surfaceY(p.x, p.z, p.y + 0.6) < SEA + 0.35) { p.x = ox; p.z = oz; }
 }
 function settle(p: Person, dt: number) { const g = floorY(p.x, p.z, p.y); if (p.y > g + 0.5 || p.vy < -0.1) { p.vy -= 20 * dt; p.y += p.vy * dt; if (p.y <= g) { p.y = g; if (p.vy < -11) { p.down = 1.4; hurt(p, (-p.vy - 10) * 7, null); } p.vy = 0; } } else p.y = lerp(p.y, g, ease(18, dt)); }
 
@@ -349,7 +352,7 @@ function fight(p: Person, dt: number): boolean {
   p.think -= dt; p.cool -= dt;
   if (p.think <= 0) { p.think = rnd(0.25, 0.45); let b: Person | null = null, bd = p.side === 'cop' ? 70 : p.hostile ? 65 : 38; for (const q of G.people) if (hostileTo(p, q)) { const o = q.car ?? q, d = dist(p.x, p.z, o.x, o.z) + Math.abs(o.y - p.y) * 2; if (d < bd) { bd = d; b = q; } } p.foe = b; if (b) { const o = b.car ?? b; p.hold = clearLine(p, o); } }
   const f = p.foe; if (!f || f.dead) { p.foe = null; return false; }
-  const o = f.car ?? f, d = dist(p.x, p.z, o.x, o.z), w = WEAPONS[p.weapon], polite = p.side === 'cop' && wanted() < 2, want = w.melee || polite ? 1.2 + (f.car ? 1.6 : 0) : Math.min(w.range * 0.5, 13);
+  const o = f.car ?? f; if (Math.abs(o.y - p.y) > 30) { p.foe = null; return false; } const d = dist(p.x, p.z, o.x, o.z), w = WEAPONS[p.weapon], polite = p.side === 'cop' && wanted() < 2, want = w.melee || polite ? 1.2 + (f.car ? 1.6 : 0) : Math.min(w.range * 0.5, 13);
   if (d > want || (!p.hold && !w.melee)) walk(p, o.x, o.z, p.boss ? 3.6 : polite ? 5.6 : 4.9, dt); else { stand(p, dt); p.h += angDiff(p.h, headingTo(p.x, p.z, o.x, o.z)) * ease(10, dt); }
   if (polite) return true;
   if (w.melee) { if (d < w.range && p.cool <= 0) { p.cool = w.rate * 2; p.h = headingTo(p.x, p.z, o.x, o.z); meleeHit(p); } }
@@ -357,7 +360,7 @@ function fight(p: Person, dt: number): boolean {
   return true;
 }
 function updatePerson(p: Person, dt: number) {
-  animatePerson(p, dt); p.x = clamp(p.x, WORLD.x0 + 6, WORLD.x1 - 6); p.z = clamp(p.z, WORLD.z0 + 40, WORLD.z1 - 6); if (!p.car && !(p === G.player && G.dive) && !(G.seat && (p === G.player || p === G.partner))) settle(p, dt);
+  animatePerson(p, dt); if (p.fix && !p.dead) { const s = p.fix(); p.x = s.x; p.y = s.y; p.z = s.z; p.h = s.h; p.vx = p.vz = p.vy = p.speed = 0; return; } p.x = clamp(p.x, WORLD.x0 + 6, WORLD.x1 - 6); p.z = clamp(p.z, WORLD.z0 + 40, WORLD.z1 - 6); if (!p.car && !(p === G.player && (G.dive || G.perch)) && !(G.seat && (p === G.player || p === G.partner))) settle(p, dt);
   if (p.dead) { p.deadT += dt; const f = Math.exp(-4 * dt); p.vx *= f; p.vz *= f; move(p, dt); if (p !== G.player && p.deadT > 14) p.gone = true; return; }
   if (p.car) { p.x = p.car.x; p.z = p.car.z; p.y = p.car.y; return; }
   if (p.down > 0) { p.down -= dt; const f = Math.exp(-3 * dt); p.vx *= f; p.vz *= f; move(p, dt); p.speed = 0; return; }
@@ -372,7 +375,7 @@ function updatePerson(p: Person, dt: number) {
     return;
   }
   if (fight(p, dt)) return;
-  if (p.crew) { const o = pos(), d = dist(p.x, p.z, o.x, o.z); if (G.dive || G.seat) { stand(p, dt); return; } if (d > 70 || Math.abs(o.y - p.y) > 14) { if (G.player.car?.def.kind) { p.car = p === G.partner ? G.player.car : null; if (!p.car) stand(p, dt); return; } p.x = o.x + rnd(-3, 3); p.z = o.z + rnd(-3, 3); p.y = floorY(p.x, p.z, o.y + 0.5); pushOut(p, 0.4, p.y); } else if (d > 3.4) walk(p, o.x, o.z, d > 7 ? 6.6 : 3, dt); else stand(p, dt); return; }
+  if (p.crew) { const o = pos(), d = dist(p.x, p.z, o.x, o.z); if (G.dive || G.seat || G.perch) { stand(p, dt); return; } if (d > 70 || Math.abs(o.y - p.y) > 14) { if (G.player.car?.def.kind) { p.car = p === G.partner ? G.player.car : null; if (!p.car) stand(p, dt); return; } p.x = o.x + rnd(-3, 3); p.z = o.z + rnd(-3, 3); p.y = floorY(p.x, p.z, o.y + 0.5); pushOut(p, 0.4, p.y); } else if (d > 3.4) walk(p, o.x, o.z, d > 7 ? 6.6 : 3, dt); else stand(p, dt); return; }
   if (p.home && dist(p.x, p.z, p.home.x, p.home.z) > 2.5) walk(p, p.home.x, p.home.z, 2, dt); else { stand(p, dt); if (Math.random() < dt * 0.3) p.gz = rnd(6.28); p.h += angDiff(p.h, p.gz) * ease(2, dt); }
 }
 
@@ -509,7 +512,7 @@ function updateTurf(dt: number) {
 
 export function goDown(title: string, sub: string) { if (G.mode !== 'play') return; G.mode = 'down'; G.downT = 3.4; if (G.war) endWar(''); ui.banner(title, sub, 3.2); ui.fade(true); sfx.fail(); }
 function getUp() {
-  const p = G.player, h = PLACES.home; if (p.car) { p.car.driver = null; p.car = null; } p.dead = false; p.down = 0; p.fall = 0; p.hp = maxHp(); G.cut = null; G.freeze = false; G.seat = null; G.dive = null; p.vx = p.vz = 0; p.x = h.x + 5; p.z = h.z; p.y = floorY(p.x, p.z); p.vy = 0; p.h = cam.yaw = Math.PI / 2; G.heat = 0; G.bust = 0; const lost = Math.floor(G.save.cash * 0.1); if (lost) addCash(-lost);
+  const p = G.player, h = PLACES.home; if (p.car) { p.car.driver = null; p.car = null; } p.dead = false; p.down = 0; p.fall = 0; p.hp = maxHp(); G.cut = null; G.freeze = false; G.seat = null; G.dive = null; G.perch = null; G.room = null; p.act = ''; p.vx = p.vz = 0; p.x = h.x + 5; p.z = h.z; p.y = floorY(p.x, p.z); p.vy = 0; p.h = cam.yaw = Math.PI / 2; G.heat = 0; G.bust = 0; const lost = Math.floor(G.save.cash * 0.1); if (lost) addCash(-lost);
   for (const q of G.people) { if (q.side === 'cop' || (q.side === 'gang' && !q.mission)) q.gone = true; if (q.car) q.car = null; if (q.crew) { q.x = h.x + rnd(-3, 3); q.z = h.z + 1; q.y = p.y; } } for (const c of G.cars) if (c.role === 'cop' || c.role === 'gang') c.gone = true; G.mode = 'play'; ui.fade(false); writeSave();
 }
 
@@ -517,14 +520,15 @@ function getUp() {
 
 function updateCamera(dt: number) {
   if (G.cut) { const k = G.cut; cam.x = k.x; cam.y = k.y; cam.z = k.z; camera.position.set(k.x + Math.sin(G.time * 0.5) * 0.03, k.y + Math.sin(G.time * 0.7) * 0.02, k.z); camera.lookAt(k.tx, k.ty, k.tz); const f = k.fov ?? (camera.aspect < 1 ? 48 : 34); if (camera.fov !== f) { camera.fov = f; camera.updateProjectionMatrix(); } inp.lx = inp.ly = 0; return; }
-  const p = G.player, c = p.car, o = pos(); cam.idle += dt;
+  const p = G.player, c = p.car, o = pos(); cam.idle += dt; const inside = !!G.room;
   if (inp.lx || inp.ly) { const fine = G.scope ? 0.22 : 1; cam.yaw -= inp.lx * fine; cam.pitch = clamp(cam.pitch + inp.ly * fine, G.scope ? -0.9 : -0.35, 1.1); cam.idle = 0; inp.lx = inp.ly = 0; }
   if (c) { if (cam.idle > 1.1 && c.speed > 2) { const back = c.forward < -2; cam.yaw += angDiff(cam.yaw, back ? c.h + Math.PI : c.h) * ease(back ? 1.5 : 3.4, dt); cam.pitch = lerp(cam.pitch, 0.2, ease(2, dt)); } }
   else { if (cam.idle > 0.6 && p.speed > 2) cam.yaw -= inp.mx * dt * 1.15; if (cam.idle > 1.5 && G.target && inp.fire) cam.yaw += angDiff(cam.yaw, headingTo(p.x, p.z, G.target.x, G.target.z)) * ease(2.5, dt); }
-  const s = Math.sin(cam.yaw), q = Math.cos(cam.yaw), sh = c ? 0 : 0.45, tx = o.x - q * sh, tz = o.z + s * sh, base = (cam.ground = lerp(cam.ground, o.y, Math.abs(cam.ground - o.y) > 6 ? 1 : ease(16, dt))), ty = base + (c ? 1.35 + c.def.roof * 0.25 : p.dead ? 0.8 : 1.62), want = c ? 5.4 + c.def.L * (c.def.kind === 'plane' ? 1.05 : 0.55) + c.speed * 0.055 : G.dive ? 9.5 : G.seat ? 0.1 : 4.6, hill = c && !c.air ? clamp(-c.tiltX, -0.35, 0.35) * Math.cos(angDiff(cam.yaw, c.h)) : 0, pt = clamp(cam.pitch - hill * 0.8, -0.35, 1.2), cp = Math.cos(pt), sp = Math.sin(pt);
+  const s = Math.sin(cam.yaw), q = Math.cos(cam.yaw), sh = c ? 0 : 0.45, tx = o.x - q * sh, tz = o.z + s * sh, base = (cam.ground = lerp(cam.ground, o.y, Math.abs(cam.ground - o.y) > 6 ? 1 : ease(16, dt))), ty = base + (c ? 1.35 + c.def.roof * 0.25 : p.dead ? 0.8 : 1.62), want = c ? 5.4 + c.def.L * (c.def.kind === 'plane' ? 1.05 : 0.55) + c.speed * 0.055 : G.dive ? 9.5 : G.seat ? 0.1 : inside ? 3.5 : 4.6, hill = c && !c.air ? clamp(-c.tiltX, -0.35, 0.35) * Math.cos(angDiff(cam.yaw, c.h)) : 0, pt = clamp(cam.pitch - hill * 0.8, -0.35, 1.2), cp = Math.cos(pt), sp = Math.sin(pt);
   let d = want; const t = castRay(tx, ty, tz, tx - s * cp * (want + 0.4), ty + sp * (want + 0.4), tz - q * cp * (want + 0.4)); if (t < 1) d = Math.max(0.7, t * (want + 0.4) - 0.4);
   cam.dist = d < cam.dist ? lerp(cam.dist, d, ease(25, dt)) : lerp(cam.dist, d, ease(4, dt)); G.shake = Math.max(0, G.shake - dt * 1.6); const k = G.shake * G.shake * 0.7;
-  cam.x = tx - s * cp * cam.dist; cam.z = tz - q * cp * cam.dist; cam.y = Math.max(surfaceY(cam.x, cam.z, o.y + 2.4) + 0.5, SEA + 0.6, ty + sp * cam.dist); camera.position.set(cam.x + rnd(-k, k), cam.y + rnd(-k, k), cam.z + rnd(-k, k)); camera.lookAt(tx, ty, tz);
+  cam.x = tx - s * cp * cam.dist; cam.z = tz - q * cp * cam.dist; cam.y = Math.max(surfaceY(cam.x, cam.z, o.y + 2.4) + 0.5, inside ? -999 : SEA + 0.6, ty + sp * cam.dist); camera.position.set(cam.x + rnd(-k, k), cam.y + rnd(-k, k), cam.z + rnd(-k, k)); camera.lookAt(tx, ty, tz);
+  if (G.perch?.cam) { const k = G.perch.cam, f = Math.cos(cam.pitch); cam.x = k.x; cam.y = k.y; cam.z = k.z; camera.position.set(k.x + rnd(-1, 1) * 0.004, k.y + rnd(-1, 1) * 0.004, k.z); camera.lookAt(k.x + s * f, k.y - Math.sin(cam.pitch), k.z + q * f); }
   if (G.scope) { const f = Math.cos(cam.pitch); camera.position.set(p.x + Math.sin(cam.yaw) * 0.4, p.y + 1.62, p.z + Math.cos(cam.yaw) * 0.4); camera.lookAt(p.x + s * 50 * f, p.y + 1.62 - Math.sin(cam.pitch) * 50, p.z + q * 50 * f); }
   const wide = G.scope ? 15 : camera.aspect < 1 ? 74 : 60, fov = wide + (c ? clamp(c.speed / 40, 0, 1) * 10 : 0); if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = lerp(camera.fov, fov, ease(G.scope || camera.fov < 40 ? 18 : 4, dt)); camera.updateProjectionMatrix(); }
 }
@@ -545,7 +549,7 @@ export function step(dt: number) {
   const di = districtAt(o.x, o.z); if (di !== G.district) { G.district = di; ui.place(DISTRICTS[di].name, G.save.turf[di]); }
   if (G.waypoint && dist(o.x, o.z, G.waypoint.x, G.waypoint.z) < 9) G.waypoint = null;
   updateCamera(dt); const c = p.car; let sv = 0; if (audio.sound) for (const k of G.cars) if (k.siren && k.driver) sv = Math.max(sv, 1 - dist(k.x, k.z, o.x, o.z) / 110);
-  const slip = c ? Math.abs(-c.vx * Math.cos(c.h) + c.vz * Math.sin(c.h)) : 0; loops(!!c && !c.wreck, c?.speed ?? 0, c?.def.max ?? 1, c?.throttle ?? 0, sv, slip > 3 ? (slip - 3) * 0.05 : 0);
+  const slip = c ? Math.abs(-c.vx * Math.cos(c.h) + c.vz * Math.sin(c.h)) : 0; loops(!!c && !c.wreck || G.engine > 0, G.engine || (c?.speed ?? 0), c?.def.max ?? 60, G.engine ? 0.7 : c?.throttle ?? 0, sv, slip > 3 ? (slip - 3) * 0.05 : 0);
 }
 
 /** Dressing-room view: you turn slowly on the pavement while the menu is open. */
@@ -553,6 +557,6 @@ export function mirrorView(dt: number) {
   const p = G.player; p.speed = p.vx = p.vz = 0; p.aim = p.aimK = p.swing = 0; for (const m of markers) if (m.beacon) m.beacon.group.visible = false; animatePerson(p, dt); p.h = Math.sin(G.time * 0.6) * 0.55; G.time += dt; const tall = camera.aspect < 1, d = tall ? 4.6 : 3.7; cam.x = p.x + (tall ? 0 : d * 0.32); cam.z = p.z + d; cam.y = p.y + 1.45; camera.position.set(cam.x, cam.y, cam.z); camera.lookAt(p.x + (tall ? 0 : d * 0.3), p.y + (tall ? 0.18 : 0.95), p.z); if (camera.fov !== 42) { camera.fov = 42; camera.updateProjectionMatrix(); }
 }
 export function beginPlay(s: SaveData) {
-  G.save = s; const p = G.player; p.look = lookOf(s.who); p.name = lead(); G.partner = null; G.cut = null; G.freeze = false; G.seat = null; G.dive = null; G.saved = -999; plane = null; moored.length = moorT.length = 0; p.x = s.x; p.z = s.z; p.y = floorY(p.x, p.z); if (p.y < 0 && landH(p.x, p.z) < SEA) { const f = freshSave(); p.x = f.x; p.z = f.z; p.y = floorY(p.x, p.z); } pushOut(p, 0.5, p.y); p.vy = 0; cam.ground = p.y; G.shells = []; G.drops = []; p.hp = s.hp; p.weapon = s.weapon; p.h = Math.PI / 2; cam.yaw = Math.PI / 2; env.t = s.t; G.people = [p]; G.cars = []; G.time = 0; G.heat = 0; G.war = null; for (const q of slots) { q.car = null; q.wait = 0; }
+  G.save = s; const p = G.player; p.look = lookOf(s.who); p.name = lead(); G.partner = null; G.cut = null; G.freeze = false; G.seat = null; G.dive = null; G.perch = null; G.room = null; p.act = ''; G.saved = -999; plane = null; moored.length = moorT.length = 0; p.x = s.x; p.z = s.z; p.y = floorY(p.x, p.z); if (p.y < 0 && landH(p.x, p.z) < SEA) { const f = freshSave(); p.x = f.x; p.z = f.z; p.y = floorY(p.x, p.z); } pushOut(p, 0.5, p.y); p.vy = 0; cam.ground = p.y; G.shells = []; G.drops = []; p.hp = s.hp; p.weapon = s.weapon; p.h = Math.PI / 2; cam.yaw = Math.PI / 2; env.t = s.t; G.people = [p]; G.cars = []; G.time = 0; G.heat = 0; G.war = null; for (const q of slots) { q.car = null; q.wait = 0; }
   for (let i = 0; i < 90; i++) { popT = 0; populate(0.2); } for (let i = 0; i < s.crew; i++) addCrew(); if (s.together) joinPartner(); G.mode = 'play'; G.ready = true;
 }

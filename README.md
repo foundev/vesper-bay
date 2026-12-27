@@ -43,6 +43,9 @@ npm run build     # type-checks, then writes one self-contained dist/index.html
 | `src/jobs.ts` | The job runner and its vocabulary: go here, clear this, scene, choice, timing bar. Each job is a generator that reads top to bottom |
 | `src/story.ts` | Cast, chapters, story jobs and their opening scenes |
 | `src/activities.ts` | Everything to do in each zone, tapes, businesses and random encounters |
+| `src/rooms.ts` | The insides of buildings: layouts, furniture, doors, police coming in after you |
+| `src/indoors.ts` | What you do inside: hold-ups, gym, casino, burglary, the bank |
+| `src/sky.ts` | June's jump plane, the radio mast, and landing |
 | `src/shops.ts`, `src/phone.ts` | Shops and wardrobe; the feed, contacts, guide and progress |
 | `src/game.ts` | Player, combat, police, turf, traffic and pedestrian behaviour, camera, saving |
 | `src/cars.ts` | Vehicle models and handling |

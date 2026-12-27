@@ -3,14 +3,14 @@ import { COLS, D, DISTRICTS, JETTIES, GANGS, HX, HZ, KERB, PLACES, ROWS, SHORE, 
 import { addSolid, castBoxes, solids } from './collide';
 import { Geo } from './geo';
 import { clamp, lerp, pick, seeded } from './math';
-import { at, edges, extras, floorY, nodes, onRoad, rails, ring, surfaceY, walls, type Edge } from './roads';
+import { below, at, edges, extras, floorY, nodes, onRoad, rails, ring, surfaceY, walls, type Edge } from './roads';
 import { CELL, H, NX, NZ, SEA, type Block, blocks, cityH, gridH, inCity, landH } from './terrain';
 
 /* ------------------------------------------------------------------ sight lines */
 
 /** Fraction along the ray where it meets a building or a hillside, or 1. */
 export function castRay(ax: number, ay: number, az: number, bx: number, by: number, bz: number, sight = false): number {
-  let t = castBoxes(ax, ay, az, bx, by, bz, sight); const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 5);
+  let t = castBoxes(ax, ay, az, bx, by, bz, sight); if (below(ay) && below(by)) return t; const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 5);
   for (let i = 1; i <= n; i++) { const k = i / n; if (k > t) break; if (ay + (by - ay) * k < landH(ax + (bx - ax) * k, az + (bz - az) * k) - 0.05) { t = Math.max(0, k - 0.5 / n); break; } } return t;
 }
 type P3 = { x: number; y: number; z: number };

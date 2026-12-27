@@ -23,6 +23,10 @@ export class Person {
   home: { x: number; z: number } | null = null;
   // walking / navigation scratch state
   blk = -1; we = -1; ws = 0; wd = 1; side2 = 1; corner = 0; cw = 1; think = 0; dodge = 0; dodgeDir = 1; gx = 0; gz = 0; hold = false;
+  /** A held pose, for people who are sitting, lying down, lifting or have their hands up. */
+  act: '' | 'sit' | 'lie' | 'press' | 'hands' = ''; actK = 0; lift = 0;
+  /** Pins someone to a moving place, such as a seat in an aeroplane. */
+  fix: (() => { x: number; y: number; z: number; h: number }) | null = null;
   cast = false; dummy = false; drop = 0; name = ''; gone = false; accuracy = 1;
   constructor(public side: Side, public x: number, public z: number, public h: number, public look: Look, hp = 60) { this.hp = this.max = hp; }
 }
@@ -106,7 +110,7 @@ const cadence = (v: number) => 3.1 + v * 1.9 - Math.max(0, v - 2.6) * 0.95;
 export function animatePerson(p: Person, dt: number) {
   p.phase += dt * (p.speed < 0.15 ? 2.2 : cadence(p.speed)); p.swing = Math.max(0, p.swing - dt * 3.2); if (p.swing === 0 && p.cool <= 0) p.punch = p.punch > 0 ? p.punch : 1; p.aim = Math.max(0, p.aim - dt); p.kick = Math.max(0, p.kick - dt * 7); p.aimK = lerp(p.aimK, p.aim > 0 ? 1 : 0, ease(p.aim > 0 ? 22 : 7, dt)); if (p.aim <= 0) p.pitch *= 1 - ease(5, dt);
   let d = p.speed > 0.6 ? angDiff(p.h, Math.atan2(p.vx, p.vz)) : 0; if (Math.abs(d) > 1.9) d -= Math.sign(d) * Math.PI; p.lean = lerp(p.lean, clamp(d, -1.3, 1.3), ease(9, dt));
-  const t = p.dead || p.down > 0 ? 1 : 0; p.fall += clamp(t - p.fall, -dt * 1.7, dt * 3.6);
+  const t = p.dead || p.down > 0 || p.act === 'lie' ? 1 : 0; p.fall += clamp(t - p.fall, -dt * 1.7, dt * 3.6);
 }
 
 const M4 = () => new THREE.Matrix4(), V = () => new THREE.Vector3(), B = Array.from({ length: BONES }, M4), root = M4(), tmp = M4(), gunM = M4(), e = new THREE.Euler(), PIV = ([0, 1, 2] as Build[]).map(pivots), col = new THREE.Color(), camPos = V();
@@ -133,20 +137,22 @@ function pose(p: Person, row: number) {
   /* legs: stride length is derived from speed so feet don't skate */
   const cyc = (sp * 6.283) / cadence(sp), A = Math.min(0.5, Math.asin(clamp(cyc / 3.5, 0, 0.95))) * go, stance = Math.max(ak, melee ? 0.8 : 0) * (1 - go), ang: number[][] = []; let hip = 0;
   for (const q of [0, 1]) { const th = t + q * Math.PI, sn = Math.sin(th), cs = Math.cos(th), lift = Math.max(0, Math.cos(th + 0.3)); let thigh = A * sn * (sn > 0 ? 1.05 : 0.92) + go * 0.05 + stance * (q ? -0.3 : 0.34) + (1 - go) * (q ? 0.02 : -0.015), knee = 0.05 + go * (0.08 + lift ** 1.4 * 0.75) + stance * 0.32, foot = go * (sn < -0.35 && cs < 0.35 ? -0.55 * clamp((-sn - 0.35) * 1.6, 0, 1) : sn > 0.6 && cs < 0.5 ? 0.22 : 0); const walkHip = 0.42 * Math.cos(thigh) + 0.415 * Math.cos(thigh - knee) + (foot < 0 ? Math.sin(-foot) * 0.07 : 0); if (run > 0) { const u = th / 6.2832 - 0.25; thigh = lerp(thigh, key(RUN_THIGH, u), run); knee = lerp(knee, key(RUN_KNEE, u), run); foot = lerp(foot, key(RUN_FOOT, u), run); } ang.push([thigh, knee, foot]); hip = Math.max(hip, walkHip); }
-  if (run > 0) { let v = (t / 6.2832 - 0.25) * 2; v = (v - Math.floor(v)) / 2; const f = (v - DOWN) / (0.5 - DOWN); hip = lerp(hip, v < DOWN ? planted(v) - 0.018 * Math.sin((v / DOWN) * Math.PI) : lerp(planted(DOWN), planted(0), f) + 0.055 * 4 * f * (1 - f), run); } hip += 0.085; const sway = Math.sin(t) * go, yaw = p.lean * 0.8;
+  if (run > 0) { let v = (t / 6.2832 - 0.25) * 2; v = (v - Math.floor(v)) / 2; const f = (v - DOWN) / (0.5 - DOWN); hip = lerp(hip, v < DOWN ? planted(v) - 0.018 * Math.sin((v / DOWN) * Math.PI) : lerp(planted(DOWN), planted(0), f) + 0.055 * 4 * f * (1 - f), run); } hip += 0.085; const sit = p.act === 'sit' && f < 0.3; if (sit) hip = 0.47; const sway = Math.sin(t) * go, yaw = p.lean * 0.8;
   const punchT = melee ? Math.sin(Math.min(1, (1 - p.swing) * 1.5) * Math.PI) : 0, twist = melee ? p.punch * punchT * 0.65 : 0;
   tmp.makeRotationFromEuler(e.set(run * 0.12 * alive, yaw + sway * (0.1 + run * 0.06), Math.cos(t) * go * (fem ? 0.055 : 0.03) + (1 - go) * 0.02, 'YXZ')).setPosition(Math.cos(t) * go * 0.012 + (1 - go) * 0.012 * Math.sin(t * 0.21 + p.seed), hip + 0.04, 0); B[PELVIS].copy(tmp);
   hang(CHEST, PELVIS, P, (run * 0.16 + go * 0.03 + stance * 0.08 - ak * p.pitch * 0.35 + br * 0.012) * alive, -yaw - sway * (0.2 + run * 0.16) + twist + ak * (two ? -0.32 : 0), -Math.cos(t) * go * 0.03);
   const look = Math.sin(t * 0.13 + p.seed) * 0.35 * (1 - go) * (1 - ak); hang(HEAD, CHEST, P, (-run * 0.2 - ak * p.pitch * 0.5 + (two ? ak * 0.12 : 0)) * alive - f * 0.1, sway * 0.12 - twist * 0.8 + look + ak * (two ? 0.3 : 0), two ? ak * 0.12 : f * 0.35 * p.face);
   for (const q of [0, 1]) { const [th, kn, ft] = ang[q], d = q ? -1 : 1, limp = f * (q ? 0.35 : 0.12); hang(THIGH + q, PELVIS, P, lerp(-th - run * 0.12 * alive, -limp * (p.face > 0 ? 0.4 : 1), f), 0, d * (0.02 + f * 0.16 + stance * 0.07) - (fem ? d * 0.03 * go : 0)); hang(SHIN + q, THIGH + q, P, lerp(kn, limp * 1.7, f)); hang(FOOT + q, SHIN + q, P, lerp(th - kn - ft, 0.6, f), d * 0.1); }
+  if (sit) for (const q of [0, 1]) { hang(THIGH + q, PELVIS, P, -1.45, 0, (q ? -1 : 1) * 0.12); hang(SHIN + q, THIGH + q, P, 1.42); hang(FOOT + q, SHIN + q, P, 0); }
   /* arms: relaxed swing first, then reach for whatever the hands are doing */
   const panic = p.panic > 0 && p.side === 'civ' && !p.dead ? alive : 0;
   for (const q of [0, 1]) { const d = q ? -1 : 1, s = Math.sin(t + (q ? 0 : Math.PI)); const pump = Math.cos(t + (q ? 0 : Math.PI) - 1.9); let rx = lerp(-s * A * 0.75 + 0.04 + br * 0.01, 0.02 - pump * 0.72, run), el = lerp(0.2 + go * 0.12 - 0.05 * s, 1.6 + pump * 0.32, run), out = 0.09 + run * 0.04 + (L.build === 2 ? 0.09 : 0) + br * 0.006, ry = run * -d * (0.18 + 0.2 * Math.max(0, pump)); if (panic) { rx = -2.35 + s * 0.25; el = 1.3; out = 0.3; } rx = lerp(rx, q ? -0.5 : 0.15, f); el = lerp(el, q ? 0.9 : 0.35, f); out = lerp(out, q ? 0.75 : 1.05, f); hang(ARM + q, CHEST, P, rx, ry, d * out, 'XYZ'); hang(FORE + q, ARM + q, P, -el); hang(HAND + q, FORE + q, P, -0.12, d * 0.25); }
   const falling = p === G.player && G.dive, talking = p.name !== '' && p.name === G.speaker && f === 0 && !p.car;
   if (falling) for (const q of [0, 1]) { const d = q ? -1 : 1, o = G.dive!.open; hang(ARM + q, CHEST, P, o ? -2.75 : -0.9, 0, d * (o ? 0.32 : 1.25), 'XYZ'); hang(FORE + q, ARM + q, P, o ? -0.35 : -0.9); hang(HAND + q, FORE + q, P, 0); hang(THIGH + q, PELVIS, P, o ? -0.35 + Math.sin(t * 0.8 + q) * 0.08 : 0.35, 0, d * 0.14); hang(SHIN + q, THIGH + q, P, o ? 0.5 : 0.95); hang(FOOT + q, SHIN + q, P, 0.4); }
   else if (talking && go < 0.3) for (const q of [1, 0]) { const d = q ? -1 : 1, g = Math.sin(G.time * (2.3 + q * 0.7) + q * 2) * 0.5 + 0.5; hang(ARM + q, CHEST, P, -0.35 - g * 0.45, 0, d * (0.16 + g * 0.14), 'XYZ'); hang(FORE + q, ARM + q, P, -1.1 - g * 0.55); hang(HAND + q, FORE + q, P, -0.3 + g * 0.5, d * 0.7); }
+  else if (p.act && f < 0.3) for (const q of [0, 1]) { const d = q ? -1 : 1, k = p.actK, [a, o, b] = p.act === 'sit' ? [-0.3, 0.06, -0.72] : p.act === 'hands' ? [-2.5, 0.35, -0.5] : [lerp(-0.75, -2.95, k), 0.22, lerp(-2.05, -0.12, k)]; hang(ARM + q, CHEST, P, a, 0, d * o, 'XYZ'); hang(FORE + q, ARM + q, P, b); hang(HAND + q, FORE + q, P, 0); }
   let show = false; const inHand = (rx: number, y = -0.055, z = 0.005) => { tmp.makeRotationFromEuler(e.set(rx, 0, 0)).setPosition(0, y, z); gunM.multiplyMatrices(B[HAND + 1], tmp); show = true; };
-  if (falling || p.cast || talking) { /* hands are busy */ } else if (H && f < 0.6) {
+  if (falling || p.cast || talking || p.act) { /* hands are busy */ } else if (H && f < 0.6) {
     const kick = p.kick * (w === 'shotgun' || w === 'sniper' || w === 'revolver' ? 1 : 0.45), up = p.pitch, rocket = w === 'launcher';
     if (two) {                                                          // carried low across the body, shouldered to fire
       const lowX = -0.115 - run * 0.01, gx = lerp(lowX, rocket ? -0.155 : -0.085, ak), gy = lerp(1.03 + Math.abs(sway) * run * 0.03 + br * 0.004, rocket ? 1.42 : 1.375, ak) + hip - 0.92, gz = lerp(0.2, 0.235 - kick * 0.05, ak) + run * 0.05, m = tmp.makeRotationFromEuler(e.set(lerp(0.5, -up - kick * 0.05, ak), lerp(0.85, 0, ak), lerp(-0.25, 0, ak), 'YXZ')).setPosition(gx, gy, gz); gunM.copy(m); wr.set(-0.012, -0.03, -0.065).applyMatrix4(gunM); wl.set(H.left[0] + 0.012, H.left[1] - 0.045, H.left[2] - 0.05).applyMatrix4(gunM); reach(1, wr, P, alive, -0.75, -1, -0.15); reach(0, wl, P, alive, 0.55, -1, 0); show = true;
@@ -157,7 +163,7 @@ function pose(p: Person, row: number) {
   }
   if (melee && (w === 'fists' || w === 'knife')) { const hit = w === 'knife' || p.punch > 0 ? 1 : 0, d = hit ? -1 : 1; wr.set(lerp(d * 0.13, d * 0.02, punchT), 1.36 + hip - 0.92 + punchT * 0.06, lerp(0.24, 0.56, punchT)); wl.set(-d * 0.11, 1.38 + hip - 0.92, 0.23); reach(hit, wr, P, 1, d * 0.5, -1, -0.2); reach(1 - hit, wl, P, 1, -d * 0.5, -1, -0.1); if (w === 'knife') inHand(1.2, -0.06, 0.02); }
   /* place in the world, falling flat when down */
-  const s = L.big; root.makeRotationY(p.h).setPosition(p.x, p.y + Math.sin(f * Math.PI * 0.5) * 0.135 * s, p.z); tmp.makeScale(s, s, s); root.multiply(tmp); if (f > 0) { const g = f * f * (3 - 2 * f); tmp.makeRotationFromEuler(e.set((p.face * g * Math.PI) / 2, 0, 0)).setPosition(0, 0, -p.face * g * 0.75); root.multiply(tmp); }
+  const s = L.big; root.makeRotationY(p.h).setPosition(p.x, p.y + p.lift + Math.sin(f * Math.PI * 0.5) * 0.135 * s, p.z); tmp.makeScale(s, s, s); root.multiply(tmp); if (f > 0) { const g = f * f * (3 - 2 * f); tmp.makeRotationFromEuler(e.set((p.face * g * Math.PI) / 2, 0, 0)).setPosition(0, 0, -p.face * g * 0.75); root.multiply(tmp); }
   if (falling && !G.dive!.open) { tmp.makeRotationFromEuler(e.set(1.15, 0, 0)).setPosition(0, 0.6, 0); root.multiply(tmp); }
   let o = row * COLS * 4; for (let b = 0; b < BONES; b++) { const v = P[b], m = tmp.multiplyMatrices(root, B[b]).elements; for (let r = 0; r < 3; r++) { const x = m[r], y = m[4 + r], z = m[8 + r]; data[o++] = x; data[o++] = y; data[o++] = z; data[o++] = m[12 + r] - x * v[0] - y * v[1] - z * v[2]; } }
   for (const c of [L.skin, L.coat, L.under, L.legs || L.coat, L.shoes, L.hair, L.accent, 0xffffff]) { col.set(c); data[o++] = col.r; data[o++] = col.g; data[o++] = col.b; data[o++] = 1; }

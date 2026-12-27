@@ -37,6 +37,8 @@ export function meter(label: string, v: number, c: number, size: number) { show(
 export function progress(label: string, k: number) { show('prog', !!label); if (label) { set('progText', label); $('progBar').style.transform = `scaleX(${clamp(k, 0, 1)})`; } }
 export function hush() { talk.length = 0; show('talk', false); }
 export function flash() { $('hurt').animate([{ opacity: 0.75 }, { opacity: 0 }], { duration: 380 }); }
+/** A quick cut to black and back, for walking through a door. */
+export function blink(on: boolean) { $('fade').className = on ? 'black quick' : 'quick'; }
 export function fade(on: boolean, black = false) { $('fade').className = on ? (black ? 'black' : 'dim') : ''; }
 
 /* ---------------------------------------------------------------- radar and map */
@@ -112,7 +114,7 @@ export function initUi(onNew: () => void) {
   $('optSound').onclick = () => { audio.sound = !audio.sound; setAudio(); drawPause(); }; $('optMusic').onclick = () => { audio.music = !audio.music; setAudio(); drawPause(); };
   $('optGfx').onclick = () => { if (quality.auto) { quality.auto = false; quality.ratio = quality.max; setShadows(true); } else if (quality.shadows) { quality.ratio = Math.min(1, quality.max); setShadows(false); } else { quality.auto = true; quality.ratio = Math.min(1.5, quality.max); setShadows(true); } resize(); drawPause(); };
   $('optNew').onclick = () => { if (!sure) { sure = true; drawPause(); return; } G.save = freshSave(); closeMenu(); onNew(); };
-  mapInput(); $('bPhone').onclick = () => { if (G.mode === 'play' && !G.cut && !G.freeze && !G.seat && !G.dive) openPhone(); };
+  mapInput(); $('bPhone').onclick = () => { if (G.mode === 'play' && !G.cut && !G.freeze && !G.seat && !G.dive && !G.perch) openPhone(); };
   for (const id of ['meter', 'filmTap']) $(id).addEventListener('pointerdown', e => { e.preventDefault(); inp.tap = true; });
 }
 
@@ -128,9 +130,9 @@ export function updateUi(dt: number) {
   const st = w + (hot ? 'h' : ''); if (cache.get('stars') !== st) { cache.set('stars', st); [...$('stars').children].forEach((e, i) => (e.className = i < w ? (hot ? 'dim' : 'lit') : '')); $('stars').hidden = !w; }
   const car = !!p.car, m = car ? 'car' : 'foot'; if (cache.get('mode') !== m) { cache.set('mode', m); document.body.dataset.mode = m; }
   set('gunName', SHORT[p.weapon] ?? gun.name); set('gunAmmo', gun.melee ? '' : String(s.guns[p.weapon] ?? 0)); show('bSwap', Object.keys(s.guns).length > 1); show('bFire', !car || !gun.melee); $('bFire').classList.toggle('melee', gun.melee);
-  show('bEnter', (car || !!G.nearCar) && !G.dive); set('enterText', car ? (p.car!.def.kind === 'plane' && p.car!.air ? 'Jump' : 'Get out') : G.nearCar?.def.kind === 'plane' ? 'Fly' : G.nearCar?.def.kind === 'boat' ? 'Board' : G.nearCar?.driver === 'ai' ? 'Jack' : 'Drive'); show('bAct', !!G.near?.verb && G.mode === 'play'); if (G.near) set('actText', G.near.verb);
-  show('bSwitch', !!G.partner && G.mode === 'play' && !G.dive); if (G.partner) set('switchText', other()[0]); show('dot', unread > 0); set('desc', w && G.desc ? `Looking for: ${G.desc}` : ''); $('desc').classList.toggle('shed', G.unseen > 0 && w > 0);
-  show('bDive', !!G.dive && !G.dive.open); $('hud').classList.toggle('still', !!(G.freeze || G.seat)); if (car) document.body.dataset.kind = p.car!.def.kind ?? ''; else document.body.dataset.kind = '';
+  show('bEnter', (car || !!G.nearCar || !!G.perch?.leave) && !G.dive); set('enterText', G.perch ? G.perch.leave : car ? (p.car!.def.kind === 'plane' && p.car!.air ? 'Jump' : 'Get out') : G.nearCar?.def.kind === 'plane' ? 'Fly' : G.nearCar?.def.kind === 'boat' ? 'Board' : G.nearCar?.driver === 'ai' ? 'Jack' : 'Drive'); show('bAct', !!G.near?.verb && G.mode === 'play' && !G.perch && !!$('meter').hidden); if (G.near) set('actText', G.near.verb);
+  show('bSwitch', !!G.partner && G.mode === 'play' && !G.dive && !G.perch && !p.act); if (G.partner) set('switchText', other()[0]); show('dot', unread > 0); set('desc', w && G.desc ? `Looking for: ${G.desc}` : ''); $('desc').classList.toggle('shed', G.unseen > 0 && w > 0);
+  show('bDive', (!!G.dive && !G.dive.open) || !!G.perch?.ok); set('bDive', G.dive ? 'Open' : G.perch?.label ?? ''); $('hud').classList.toggle('perch', !!G.perch); $('hud').classList.toggle('still', !!(G.freeze || G.seat || G.perch)); if (car) document.body.dataset.kind = p.car!.def.kind ?? ''; else document.body.dataset.kind = '';
   show('bustWarn', G.bust > 0.25 && G.mode === 'play'); if (G.bust > 0.25) $('bustBar').style.transform = `scaleX(${clamp(G.bust / 2.2, 0, 1)})`;
   if (inp.arms) { inp.arms = false; if (Object.keys(s.guns).length > 1) arms(!G.slow); } show('scope', G.scope && G.mode === 'play');
   const g = goalNow(), o = pos(); { const d = g ? dist(o.x, o.z, g.x, g.z) : 0; set('dist', !g ? '' : d < 950 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(1)} km`); };
