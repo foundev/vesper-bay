@@ -5,7 +5,7 @@ import { G, addCar, addCash, addChaser, addCrew, addGang, addMarker, addPerson, 
 import { env } from './gfx';
 import { at as along, edges, floorY, gid, nearestLane, nodes } from './roads';
 import { dist, money, rnd } from './math';
-import { Person, civLook } from './people';
+import { HAIRS, Person, SKINS, civLook } from './people';
 import * as ui from './ui';
 
 /* Missions are generators: each `yield` hands one frame back to the game, so a job reads top to bottom like a script. */
@@ -102,7 +102,7 @@ export const MISSIONS: Mission[] = [
   } },
   { name: 'High ground', who: 'Dee Marrow', at: dee, pay: 12000, respect: 220, *run() {
     say('Dee', 'The Perla Saints’ banker takes his coffee in the plaza on Isla Perla. Never alone, never for long.'); say('Dee', 'I’ve sent you something for the distance. Hold your breath, not your nerve.'); giveWeapon('sniper', 16); const pl = DISTRICTS[6].hq;
-    const b = addGang(5, pl.x + 3, pl.z + 4, 'revolver', { mission: true }), g = guards(5, pl, 6, ['rifle', 'smg']); b.name = 'The Banker'; b.hp = b.max = 150; b.drop = 1500; b.look.coat = 0xfff3dc; b.look.hat = 0xfff3dc; yield* until('Cross the causeway to Isla Perla', () => dist(pos().x, pos().z, pl.x, pl.z) < 95, { goal: () => pl }); say('Dee', 'White suit, white hat. Get a clear line on him, then hold the fire button to use the scope.');
+    const b = addGang(5, pl.x + 3, pl.z + 4, 'revolver', { mission: true }), g = guards(5, pl, 6, ['rifle', 'smg']); b.name = 'The Banker'; b.hp = b.max = 150; b.drop = 1500; Object.assign(b.look, { fit: 'suit', hatS: 'fedora', coat: 0xfff3dc, legs: 0xfff3dc, accent: 0xfff3dc, under: 0x27549c }); yield* until('Cross the causeway to Isla Perla', () => dist(pos().x, pos().z, pl.x, pl.z) < 95, { goal: () => pl }); say('Dee', 'White suit, white hat. Get a clear line on him, then hold the fire button to use the scope.');
     yield* until('Take out the banker in the white suit', () => b.dead, { goal: () => b }); [...g].forEach(q => (q.hostile = true)); crime(160); addChaser('gang', 5); addChaser('gang', 5); say('Dee', 'That’s that. The whole bay, and nobody left to argue with.'); yield* until('Lose the police', () => wanted() === 0); yield* goTo(PLACES.home, 'Go home', { label: 'Safehouse' }); addRespect(100);
   } },
 ];
@@ -153,10 +153,22 @@ function gunShop() {
     rows.push({ label: 'Armour vest', note: s.armor >= 99 ? 'You’re wearing one' : 'Soaks up most of a hit', price: 200, off: s.armor >= 99, go: () => (s.armor = 100) }); return rows;
   });
 }
+/** Every tap moves one feature on to its next option; the figure on screen updates as you go. */
+function wardrobe() {
+  const p = G.player, L = p.look, next = <T,>(l: readonly T[], v: T) => l[(l.indexOf(v) + 1) % l.length], cap = (s: string) => s[0].toUpperCase() + s.slice(1), save = () => { G.save.look = { ...L }; };
+  const C: [string, number][] = [['Coral', 0xd94a30], ['Teal', 0x2f8f8f], ['Mustard', 0xf0b23a], ['Cream', 0xf2e6cf], ['Black', 0x26232c], ['Navy', 0x2f3f66], ['Plum', 0x7a3a5e], ['Olive', 0x6b7a4a], ['White', 0xffffff], ['Tan', 0xb98a58]], name = (v: number) => C.find(c => c[1] === v)?.[0] ?? 'Classic', col = (v: number) => next(C.map(c => c[1]), v), BUILD = ['Athletic', 'Slim', 'Heavyset'], FIT = { jacket: 'Open jacket', suit: 'Suit and tie', hoodie: 'Hoodie', tee: 'T-shirt', shirt: 'Shirt', tank: 'Vest', dress: 'Dress' } as const, HAIR = { crop: 'Short', swept: 'Swept', long: 'Long', tail: 'Ponytail', bob: 'Bob', afro: 'Afro', buzz: 'Buzz cut', bald: 'Shaved' } as const, nth = (l: number[], v: number) => `${l.indexOf(v) + 1 || 1} of ${l.length}`;
+  const home = PLACES.home; p.x = home.x + 6; p.z = home.z + 0.6; p.y = floorY(p.x, p.z); const row = (label: string, tag: string, go: () => void): ui.Row => ({ label, tag, go: () => { go(); save(); } });
+  ui.openMenu('Your look', 'Tap to change. It’s free, you own the mirror.', () => [
+    row('Build', BUILD[L.build], () => { L.build = ((L.build + 1) % 3) as 0 | 1 | 2; if (L.fit === 'dress' && L.build !== 1) L.fit = 'jacket'; }), row('Clothes', FIT[L.fit as keyof typeof FIT] ?? '', () => { const l = (Object.keys(FIT) as (keyof typeof FIT)[]).filter(f => f !== 'dress' || L.build === 1); L.fit = next(l, L.fit as keyof typeof FIT); }), row('Main colour', name(L.coat), () => { L.coat = col(L.coat); if (L.fit === 'suit') L.legs = L.coat; }),
+    ...(L.fit === 'jacket' || L.fit === 'suit' ? [row('Shirt', name(L.under), () => { L.under = col(L.under); })] : []), ...(L.fit === 'dress' ? [] : [row('Trousers', name(L.legs), () => { L.legs = col(L.legs); })]), row('Shoes', name(L.shoes), () => { L.shoes = col(L.shoes); }),
+    row('Hair', HAIR[L.hairS], () => { L.hairS = next(Object.keys(HAIR) as (keyof typeof HAIR)[], L.hairS); }), row('Hair colour', nth(HAIRS, L.hair), () => { L.hair = next(HAIRS, L.hair); }), row('Skin', nth(SKINS, L.skin), () => { L.skin = next(SKINS, L.skin); }), row('Facial hair', L.beard ? cap(L.beard) : 'None', () => { L.beard = next([null, 'stubble', 'beard', 'moustache'] as const, L.beard); }), row('Hat', L.hatS ? cap(L.hatS) : 'None', () => { L.hatS = next([null, 'cap', 'beanie', 'fedora'] as const, L.hatS); }), row('Accent', name(L.accent), () => { L.accent = col(L.accent); }),
+  ]); G.mirror = true; document.getElementById('sheet')!.classList.add('clear'); document.body.classList.add('mirror');
+}
 const HIRE = 400;
 function home() {
   ui.openMenu('Safehouse', 'The bed is terrible. The door is excellent.', () => { const n = G.people.filter(q => q.crew && !q.dead).length; return [
     { label: 'Rest', note: 'Full health, wake at sunset', go: () => { G.player.hp = 100; env.t = 0; ui.toast('Rested and saved'); }, off: wanted() > 0, keep: false }, { label: 'Lie low until dark', note: 'Full health, wake at night', go: () => { G.player.hp = 100; env.t = 0.4; ui.toast('Rested and saved'); }, off: wanted() > 0, keep: false },
+    { label: 'Change your look', note: 'Clothes, hair, build and colours', go: () => wardrobe() },
     { label: 'Hire a crew member', note: `${n} of 3 with you. They follow, ride along and fight`, price: HIRE, off: n >= 3 || G.save.story < 3, tag: G.save.story < 3 ? 'After job 3' : undefined, go: () => { addCrew(); } } ]; });
 }
 function spray() {

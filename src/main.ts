@@ -5,12 +5,12 @@ import '@fontsource/barlow-condensed/latin-700.css';
 import './style.css';
 import { startAudio, suspendAudio } from './audio';
 import { drawCars, initCars } from './cars';
-import { G, addLots, beginPlay, addCar, cam, enterCar, explode, freshSave, hurt, hurtCar, markers, loadSave, pos, step, titleCamera, writeSave } from './game';
+import { G, addLots, mirrorView, beginPlay, addCar, cam, enterCar, explode, freshSave, hurt, hurtCar, markers, loadSave, pos, step, titleCamera, writeSave } from './game';
 import { camera, drawCash, env, initFx, initGfx, renderer, resize, scene, tuneQuality, updateEnv, updateFx } from './gfx';
 import { initInput, inp, readInput } from './input';
 import { MISSIONS, abandon, inJob, initMarkers, updateMissions } from './missions';
 import { edges, floorY, nodes, surfaceY } from './roads';
-import { drawPeople, initPeople } from './people';
+import { drawPeople, initPeople, stockUp } from './people';
 import * as ui from './ui';
 import { buildCity, updateSignals } from './world';
 
@@ -35,19 +35,20 @@ function boot() {
     const raw = Math.min((now - last) / 1000, 0.5); last = now; tick(Math.min(raw, 0.05)); tuneQuality(raw); requestAnimationFrame(frame);
   };
   function tick(dt: number) {
-    if (G.mode === 'title') { title += dt; titleCamera(title); updateSignals(dt); updateEnv(dt * 0.4, 10, 200, 12); }
+    if (G.mode === 'title') { stockUp(); title += dt; titleCamera(title); updateSignals(dt); updateEnv(dt * 0.4, 10, 200, 12); }
     else {
       readInput();
+      if (G.mode === 'menu' && G.mirror) { mirrorView(dt); updateEnv(0, G.player.x, G.player.z, G.player.y); const w = G.player.weapon; G.player.weapon = 'fists'; drawPeople([G.player], G.player.x, G.player.z); G.player.weapon = w; }
       if (G.mode !== 'menu') {
         // Long frames are split so fast cars never skip through walls
         if (G.slow) dt *= 0.3; const n = dt > 0.022 ? 2 : 1; for (let i = 0; i < n && (G.mode as string) !== 'menu'; i++) { step(dt / n); updateMissions(dt / n); }
         updateSignals(dt); updateFx(dt); ui.updateUi(dt); saveT += dt; if (saveT > 15 && !inJob()) { saveT = 0; writeSave(); }
-        const p = pos(); updateEnv(dt, p.x, p.z, p.y); drawPeople(G.people, p.x, p.z); drawCars(G.cars, G.time); drawCash(G.drops, G.time);
+        const p = pos(); updateEnv(dt, p.x, p.z, p.y); stockUp(); drawPeople(G.people, p.x, p.z, G.scope ? G.player : null); drawCars(G.cars, G.time); drawCash(G.drops, G.time);
       }
     }
     renderer.render(scene, camera);
   }
-  if (import.meta.env.DEV || location.hash === '#test') Object.assign(window, { game: { G, tick, ui, env, renderer, camera, begin, markers, enterCar, hurt, hurtCar, inp, inJob, MISSIONS, scene, cam, explode, addCar, floorY, edges, nodes, surfaceY } });
+  if (import.meta.env.DEV || location.hash === '#test') Object.assign(window, { game: { G, tick, ui, env, renderer, camera, begin, markers, enterCar, hurt, hurtCar, inp, inJob, MISSIONS, scene, cam, explode, show: drawPeople, addCar, floorY, edges, nodes, surfaceY } });
   requestAnimationFrame(frame);
 }
 // Canvas labels need the fonts, so give them a moment (but never block the game on them)

@@ -15,16 +15,16 @@ import { castRay, clearLine, cullFrom, lotsForCars, signal, updateProps } from '
 
 export interface SaveData {
   v: 1; cash: number; respect: number; guns: Partial<Record<WeaponId, number>>; weapon: WeaponId; armor: number; hp: number;
-  turf: number[]; story: number; crew: number; x: number; z: number; t: number; bestRace: number; kills: number; won: boolean; map: number; found: number[];
+  turf: number[]; story: number; crew: number; x: number; z: number; t: number; bestRace: number; kills: number; won: boolean; map: number; found: number[]; look: Look | null;
 }
-export const freshSave = (): SaveData => ({ v: 1, cash: 40, respect: 0, guns: { fists: 0, pistol: 48 }, weapon: 'pistol', armor: 0, hp: 100, turf: DISTRICTS.map(d => d.gang), story: 0, crew: 0, x: PLACES.home.x + 6, z: PLACES.home.z, t: 0, bestRace: 0, kills: 0, won: false, map: 2, found: [] });
+export const freshSave = (): SaveData => ({ v: 1, cash: 40, respect: 0, guns: { fists: 0, pistol: 48 }, weapon: 'pistol', armor: 0, hp: 100, turf: DISTRICTS.map(d => d.gang), story: 0, crew: 0, x: PLACES.home.x + 6, z: PLACES.home.z, t: 0, bestRace: 0, kills: 0, won: false, map: 2, found: [], look: null });
 const KEY = 'vesper-bay-save';
 export function loadSave(): SaveData | null { try { const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as SaveData | null; if (!s || s.v !== 1) return null; const n = { ...freshSave(), ...s };
   if (s.map !== 2) { const f = freshSave(); Object.assign(n, { map: 2, x: f.x, z: f.z, found: [] }); n.guns = { ...s.guns, pistol: (s.guns.pistol ?? 0) + 48 }; }   // saves from the first, smaller map keep everything but their position
   n.turf = DISTRICTS.map((d, i) => s.turf[i] ?? d.gang); return n; } catch { return null; } }
 export function writeSave() { if (!G.ready) return; const p = G.player, s = G.save; s.x = p.car ? p.car.x : p.x; s.z = p.car ? p.car.z : p.z; s.hp = Math.max(30, p.hp); s.weapon = p.weapon; s.t = env.t; s.crew = G.people.filter(q => q.crew && !q.dead).length; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private browsing: play on without saving */ } }
 
-const YOU: Look = { coat: 0xe9553a, legs: 0x2f2a3a, skin: 0xd9a074, hair: 0x2a1c1c, hat: 0, shoes: 0xf4ead8, tie: 0, big: 1.04 };
+export const YOU: Look = { build: 0, fit: 'jacket', hairS: 'swept', hatS: null, beard: 'stubble', coat: 0xd94a30, under: 0xf4ead8, legs: 0x2f3548, shoes: 0xf4ead8, skin: 0xd9a074, hair: 0x2a1a18, accent: 0x2f2b33, big: 1.03 };
 export const G = {
   mode: 'title' as 'title' | 'play' | 'menu' | 'down', ready: false, time: 0,
   save: freshSave(), player: new Person('player', 0, 0, 0, YOU, 100),
@@ -32,7 +32,7 @@ export const G = {
   heat: 0, unseen: 0, seen: false, bust: 0, hurtT: 9, target: null as Person | Car | null,
   waypoint: null as { x: number; z: number } | null, goal: null as { x: number; z: number } | null,
   war: null as { d: number; wave: number; foes: Person[]; t: number } | null,
-  shake: 0, mission: false, shells: [] as Shell[], scope: false, slow: false, dry: { x: 0, z: 0 }, near: null as Marker | null, nearCar: null as Car | null, district: -1, downT: 0,
+  shake: 0, mission: false, shells: [] as Shell[], scope: false, slow: false, mirror: false, dry: { x: 0, z: 0 }, near: null as Marker | null, nearCar: null as Car | null, district: -1, downT: 0,
 };
 interface Shell { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; rocket: boolean; by: Person; dmg: number }
 export const cam = { yaw: 0, pitch: 0.22, dist: 5, idle: 9, x: 0, y: 5, z: 0, ground: 0 };
@@ -54,7 +54,7 @@ function updateMarkers() {
   const p = pos(); G.near = null; let best = 1e9;
   for (const m of markers) {
     const on = m.show(), d = dist(p.x, p.z, m.x, m.z);
-    if (on && d < 130) { m.beacon ??= makeBeacon(m.color, m.r, m.label); const b = m.beacon; b.group.position.set(m.x, floorY(m.x, m.z), m.z); b.ring.scale.y = 1 + Math.sin(G.time * 3) * 0.15; const s = clamp(d / 14, 0.75, 3.2); b.label.scale.set(4.2 * s, 0.79 * s, 1); b.label.position.y = 2.5 + s * 0.7; b.label.visible = d < 90; }
+    if (on && d < 130) { m.beacon ??= makeBeacon(m.color, m.r, m.label); const b = m.beacon; b.group.visible = true; b.group.position.set(m.x, floorY(m.x, m.z), m.z); b.ring.scale.y = 1 + Math.sin(G.time * 3) * 0.15; const s = clamp(d / 14, 0.75, 3.2); b.label.scale.set(4.2 * s, 0.79 * s, 1); b.label.position.y = 2.5 + s * 0.7; b.label.visible = d < 90; }
     else if (m.beacon) { dropBeacon(m.beacon); m.beacon = null; }
     if (on && d < m.r + (G.player.car ? 3.2 : 0.7) && d < best && Math.abs(p.y - floorY(m.x, m.z)) < 3) { best = d; G.near = m; }
   }
@@ -141,7 +141,7 @@ export function hurt(p: Person, dmg: number, by: Person | null) {
   if (p.crew) ui.toast('One of your crew is down');
 }
 function meleeHit(a: Person) {
-  const w = WEAPONS[a.weapon]; a.swing = 1; sfx.whoosh();
+  const w = WEAPONS[a.weapon]; a.swing = 1; a.punch = -a.punch; sfx.whoosh();
   for (const q of G.people) { if (q === a || q.dead || q.car || (a !== G.player && !hostileTo(a, q))) continue; if (a === G.player && q.side === 'player') continue;
     const d = dist(a.x, a.z, q.x, q.z); if (d > w.range || Math.abs(q.y - a.y) > 1.8 || Math.abs(angDiff(a.h, headingTo(a.x, a.z, q.x, q.z))) > 1) continue;
     sfx.punch(); burst(q.x, q.y + 1.4, q.z, 0xfff0d0, 5, 4, 0.06, 0.3); q.vx += Math.sin(a.h) * 3; q.vz += Math.cos(a.h) * 3; hurt(q, w.dmg * (a === G.player ? 1 : 0.45), a); if (a.weapon === 'bat' && Math.random() < 0.4) q.down = Math.max(q.down, 1.2); return; }
@@ -150,7 +150,7 @@ function meleeHit(a: Person) {
 }
 export function shoot(a: Person, h: number, slope = 0) {
   const w = WEAPONS[a.weapon]; if (w.mode === 'throw' || w.mode === 'rocket') { launch(a, h, slope, w.mode === 'rocket'); return; }
-  const own = a.car, ox = (own ?? a).x + Math.sin(h) * 0.7, oz = (own ?? a).z + Math.cos(h) * 0.7, oy = (own ? own.y + 1.15 : a.y + 1.38); a.aim = 0.6;
+  const own = a.car, ox = (own ?? a).x + Math.sin(h) * 0.7, oz = (own ?? a).z + Math.cos(h) * 0.7, oy = (own ? own.y + 1.15 : a.y + 1.38); a.aim = 0.6; a.kick = 1; a.pitch = Math.atan(slope);
   const p = pos(); sfx.shot(a.weapon, dist(p.x, p.z, ox, oz)); puff(ox + Math.sin(h) * 0.5, oy, oz + Math.cos(h) * 0.5, 0xffd98a, { vy: 0, s: 0.2, grow: 0.1, max: 0.06 });
   const mul = a === G.player ? 1 : a.side === 'player' ? 0.7 : 0.34;
   for (let i = 0; i < w.pellets; i++) {
@@ -173,7 +173,7 @@ export function hurtCar(c: Car, dmg: number, by: Person | null) {
 }
 /** Rockets fly straight; grenades arc, bounce and go off on a fuse. */
 function launch(a: Person, h: number, slope: number, rocket: boolean) {
-  const s = Math.sin(h), q = Math.cos(h), t = a === G.player ? G.target : a.foe, o = pos(), y = a.y + 1.5; if (rocket) { sfx.rocket(); G.shells.push({ x: a.x + s, y, z: a.z + q, vx: s * 46, vy: slope * 46, vz: q * 46, t: 4, rocket, by: a, dmg: WEAPONS.launcher.dmg }); a.aim = 0.8; }
+  const s = Math.sin(h), q = Math.cos(h), t = a === G.player ? G.target : a.foe, o = pos(), y = a.y + 1.5; if (rocket) { sfx.rocket(); G.shells.push({ x: a.x + s, y, z: a.z + q, vx: s * 46, vy: slope * 46, vz: q * 46, t: 4, rocket, by: a, dmg: WEAPONS.launcher.dmg }); a.aim = 0.8; a.kick = 1; a.pitch = Math.atan(slope); }
   else { const d = clamp(t ? dist(a.x, a.z, t.x, t.z) : 16, 4, 30), T = 0.55 + d * 0.028; a.swing = 1; sfx.whoosh(); G.shells.push({ x: a.x + s * 0.5, y, z: a.z + q * 0.5, vx: (s * d) / T, vy: 8.5 * T - (t ? 0 : 0) + ((t ? t.y : a.y) - y) / T, vz: (q * d) / T, t: T + 0.75, rocket, by: a, dmg: WEAPONS.grenade.dmg }); }
   if (a === G.player) { crime(rocket ? 30 : 12, 3); scare(o.x, o.z, 40, a); }
 }
@@ -476,7 +476,11 @@ export function step(dt: number) {
   const slip = c ? Math.abs(-c.vx * Math.cos(c.h) + c.vz * Math.sin(c.h)) : 0; loops(!!c && !c.wreck, c?.speed ?? 0, c?.def.max ?? 1, c?.throttle ?? 0, sv, slip > 3 ? (slip - 3) * 0.05 : 0);
 }
 
+/** Dressing-room view: you turn slowly on the pavement while the menu is open. */
+export function mirrorView(dt: number) {
+  const p = G.player; p.speed = p.vx = p.vz = 0; p.aim = p.aimK = p.swing = 0; for (const m of markers) if (m.beacon) m.beacon.group.visible = false; animatePerson(p, dt); p.h = Math.sin(G.time * 0.6) * 0.55; G.time += dt; const tall = camera.aspect < 1, d = tall ? 4.6 : 3.7; cam.x = p.x + (tall ? 0 : d * 0.32); cam.z = p.z + d; cam.y = p.y + 1.45; camera.position.set(cam.x, cam.y, cam.z); camera.lookAt(p.x + (tall ? 0 : d * 0.3), p.y + (tall ? 0.18 : 0.95), p.z); if (camera.fov !== 42) { camera.fov = 42; camera.updateProjectionMatrix(); }
+}
 export function beginPlay(s: SaveData) {
-  G.save = s; const p = G.player; p.x = s.x; p.z = s.z; p.y = floorY(p.x, p.z); if (p.y < 0 && landH(p.x, p.z) < SEA) { const f = freshSave(); p.x = f.x; p.z = f.z; p.y = floorY(p.x, p.z); } pushOut(p, 0.5, p.y); p.vy = 0; cam.ground = p.y; G.shells = []; G.drops = []; p.hp = s.hp; p.weapon = s.weapon; p.h = Math.PI / 2; cam.yaw = Math.PI / 2; env.t = s.t; G.people = [p]; G.cars = []; G.time = 0; G.heat = 0; G.war = null; for (const q of slots) { q.car = null; q.wait = 0; }
+  G.save = s; const p = G.player; p.look = { ...YOU, ...s.look }; p.x = s.x; p.z = s.z; p.y = floorY(p.x, p.z); if (p.y < 0 && landH(p.x, p.z) < SEA) { const f = freshSave(); p.x = f.x; p.z = f.z; p.y = floorY(p.x, p.z); } pushOut(p, 0.5, p.y); p.vy = 0; cam.ground = p.y; G.shells = []; G.drops = []; p.hp = s.hp; p.weapon = s.weapon; p.h = Math.PI / 2; cam.yaw = Math.PI / 2; env.t = s.t; G.people = [p]; G.cars = []; G.time = 0; G.heat = 0; G.war = null; for (const q of slots) { q.car = null; q.wait = 0; }
   for (let i = 0; i < 90; i++) { popT = 0; populate(0.2); } for (let i = 0; i < s.crew; i++) addCrew(); G.mode = 'play'; G.ready = true;
 }

@@ -79,17 +79,19 @@ function arms(open: boolean) {
 /* ---------------------------------------------------------------- menus */
 
 export interface Row { label: string; note?: string; price?: number; tag?: string; off?: boolean; go: () => void; keep?: boolean }
+let menuNo = 0;
 export function openMenu(title: string, note: string, rows: () => Row[]) {
+  const me = ++menuNo;
   releaseAll(); arms(false); G.mode = 'menu'; show('sheet', true); set('sheetA', title); set('sheetB', note); const box = $('rows');
   const draw = () => {
     set('sheetCash', money(G.save.cash)); box.replaceChildren(...rows().map(r => {
       const b = document.createElement('button'), poor = r.price !== undefined && r.price > G.save.cash; b.className = 'row'; b.disabled = !!r.off || poor;
       const l = document.createElement('span'), s = document.createElement('small'), v = document.createElement('b'); l.textContent = r.label; s.textContent = r.note ?? ''; if (r.note) l.append(s); v.textContent = r.tag ?? (r.price !== undefined ? money(r.price) : ''); b.append(l, v);
-      b.onclick = () => { if (r.price) G.save.cash -= r.price; r.go(); sfx.cash(); if (r.keep === false) closeMenu(); else draw(); }; return b;
+      b.onclick = () => { if (r.price) G.save.cash -= r.price; r.go(); if (r.price) sfx.cash(); else sfx.tap(); if (menuNo !== me) return; if (r.keep === false) closeMenu(); else { const y = box.closest('.panel')!.scrollTop; draw(); box.closest('.panel')!.scrollTop = y; } }; return b;
     }));
   }; draw();
 }
-export function closeMenu() { if (G.mode !== 'menu') return; show('sheet', false); show('pause', false); G.mode = 'play'; releaseAll(); writeSave(); }
+export function closeMenu() { if (G.mode !== 'menu') return; show('sheet', false); show('pause', false); G.mirror = false; $('sheet').classList.remove('clear'); document.body.classList.remove('mirror'); G.mode = 'play'; releaseAll(); writeSave(); }
 let sure = false;
 export function togglePause() { if (G.mode === 'play') { releaseAll(); G.mode = 'menu'; sure = false; show('pause', true); const p = pos(); view.x = p.x; view.z = p.z; view.span = 760; drawPause(); } else if (G.mode === 'menu') closeMenu(); }
 const gfxName = () => (quality.auto ? 'Auto' : quality.shadows ? 'High' : 'Low');

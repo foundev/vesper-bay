@@ -35,7 +35,9 @@ npm run build     # type-checks, then writes one self-contained dist/index.html
 | `src/collide.ts` | Solid objects with a top and a bottom, so things can pass over and under |
 | `src/missions.ts` | Story jobs, side jobs and shops. Each job is a generator that reads top to bottom |
 | `src/game.ts` | Player, combat, police, turf, traffic and pedestrian behaviour, camera, saving |
-| `src/cars.ts`, `src/people.ts` | Models, animation and car handling |
+| `src/cars.ts` | Vehicle models and handling |
+| `src/body.ts` | Character sculptor: faces, hair, hats, builds and clothes, all shaped in code |
+| `src/people.ts` | Who people are, their poses and movement, and gun models |
 | `src/gfx.ts` | Renderer, day and night, effects, automatic quality scaling |
 | `src/input.ts`, `src/ui.ts`, `src/audio.ts` | Touch controls, HUD and menus, synthesised sound |
 
