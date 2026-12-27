@@ -11,12 +11,13 @@ import { initInput, inp, readInput } from './input';
 import { ACTIVITIES, event, forceEvent, initActivities, resetActivities, updateActivities } from './activities';
 import { abandon, inJob, updateJobs } from './jobs';
 import { pushOut } from './collide';
-import { enter, leave, rooms } from './rooms';
+import { drawView, enter, leave, rooms } from './rooms';
 import { updatePhone } from './phone';
 import { MISSIONS, nextMission } from './story';
 import { edges, floorY, nodes, surfaceY } from './roads';
 import { drawPeople, initPeople, stockUp } from './people';
 import * as ui from './ui';
+import { reach } from './window';
 import { buildCity, updateSignals } from './world';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -51,7 +52,7 @@ function boot() {
         const p = pos(); updateEnv(dt, p.x, p.z, p.y); stockUp(); drawPeople(G.people, p.x, p.z, G.scope ? G.player : null); drawCars(G.cars, G.time); drawCash(G.drops, G.time);
       }
     }
-    renderer.render(scene, camera);
+    if (G.room) { drawView(); reach(60); } else reach(2600); renderer.render(scene, camera);
   }
   if (import.meta.env.DEV || location.hash === '#test') Object.assign(window, { game: { G, tick, ui, env, renderer, camera, begin, markers, enterCar, hurt, hurtCar, inp, inJob, abandon, rooms, enter, leave, pushOut, gang: addGang, MISSIONS, nextMission, ACTIVITIES, event, forceEvent, switchLead, joinPartner, scene, cam, explode, show: drawPeople, addCar, floorY, edges, nodes, surfaceY } });
   requestAnimationFrame(frame);

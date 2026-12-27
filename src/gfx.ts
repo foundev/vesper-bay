@@ -91,7 +91,13 @@ export function tuneQuality(rawDt: number) {
   else if (fps > 57 && ++calm > 8 && quality.ratio < quality.max) { calm = 0; quality.ratio = Math.min(quality.max, quality.ratio + 0.15); resize(); }
 }
 
-const dir = new THREE.Vector3();
+const dir = new THREE.Vector3(), street = { sun: new THREE.Color(), sky: new THREE.Color(), ground: new THREE.Color(), si: 1, hi: 1, dir: new THREE.Vector3() };
+/** Switches to outdoor light for a view of the street from indoors. Call what it returns to switch back. */
+export function lightStreet(eye: THREE.Matrix4, x: number, y: number, z: number) {
+  const s = sun.color.clone(), k = hemi.color.clone(), g = hemi.groundColor.clone(), si = sun.intensity, hi = hemi.intensity, p = sun.position.clone(), t = sun.target.position.clone(), o = sky.position.clone();
+  sun.color.copy(street.sun); hemi.color.copy(street.sky); hemi.groundColor.copy(street.ground); sun.intensity = street.si; hemi.intensity = street.hi; sun.target.position.set(x, y, z); sun.position.copy(street.dir).multiplyScalar(150).add(sun.target.position); sky.position.setFromMatrixPosition(eye);
+  return () => { sun.color.copy(s); hemi.color.copy(k); hemi.groundColor.copy(g); sun.intensity = si; hemi.intensity = hi; sun.position.copy(p); sun.target.position.copy(t); sky.position.copy(o); };
+}
 export function updateEnv(dt: number, fx: number, fz: number, fy = 0) {
   env.t = (env.t + dt / 540) % 1; U.time.value += dt;
   let i = 0; while (i < KEYS.length - 1 && KEYS[i + 1].t <= env.t) i++;
@@ -101,8 +107,8 @@ export function updateEnv(dt: number, fx: number, fz: number, fy = 0) {
   env.night = lerp(a.night, b.night, k); U.stars.value = clamp(env.night * 2 - 1, 0, 1);
   fog.color.copy(U.hor.value); (hills.material as THREE.MeshBasicMaterial).color.copy(U.hor.value).lerp(U.top.value, 0.35);
   const el = lerp(a.el, b.el, k); dir.set(-0.72 * Math.cos(el), Math.sin(el), 0.69 * Math.cos(el)).normalize();
+  U.sunDir.value.copy(dir); street.sun.copy(sun.color); street.sky.copy(hemi.color); street.ground.copy(hemi.groundColor); street.si = sun.intensity; street.hi = hemi.intensity; street.dir.copy(dir);
   if (env.inside) { sun.color.set(0xfff0d8); sun.intensity = 1.5; hemi.color.set(0xfff4e2); hemi.groundColor.set(0xc9b39c); hemi.intensity = 2; dir.set(0.32, 0.9, -0.3).normalize(); }
-  U.sunDir.value.copy(dir);
   const cell = 96 / 1024 * 4, x = Math.round(fx / cell) * cell, z = Math.round(fz / cell) * cell;   // snap so shadows don't shimmer
   sun.target.position.set(x, Math.round(fy / 4) * 4, z); sun.position.copy(dir).multiplyScalar(env.inside ? 26 : 150).add(sun.target.position);
   for (const m of nightMats) m.emissiveIntensity = env.night * 0.95; signMat.m.emissiveIntensity = 0.12 + env.night * 0.75;

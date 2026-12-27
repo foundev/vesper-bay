@@ -27,6 +27,8 @@ export class Person {
   act: '' | 'sit' | 'lie' | 'press' | 'hands' = ''; actK = 0; lift = 0;
   /** Pins someone to a moving place, such as a seat in an aeroplane. */
   fix: (() => { x: number; y: number; z: number; h: number }) | null = null;
+  /** Where someone's running to; they're gone when they get there. */
+  goal: { x: number; z: number } | null = null; took = false; greets = false;
   cast = false; dummy = false; drop = 0; name = ''; gone = false; accuracy = 1;
   constructor(public side: Side, public x: number, public z: number, public h: number, public look: Look, hp = 60) { this.hp = this.max = hp; }
 }

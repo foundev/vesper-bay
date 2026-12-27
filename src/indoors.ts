@@ -7,7 +7,7 @@ import { Fail, say, start, temp, timing, until, wait, type Job } from './jobs';
 import { clamp, dist, lerp, money, pick, rnd } from './math';
 import { Person, gangLook } from './people';
 import { post } from './phone';
-import { addRoom, alarmed, along, holdingGun, indoors, raid, room, rooms, swing, work, type Room } from './rooms';
+import { addRoom, alarmed, along, holdingGun, indoors, raid, riot, room, rooms, swing, work, type Room } from './rooms';
 import { diner, free, gunShop, hire, rest, wardrobe } from './shops';
 import * as ui from './ui';
 
@@ -25,7 +25,7 @@ function ask(r: Room, s: Shop, i: number, what: Shop['want']) { if (s.on) { s.wa
 function* rob(r: Room, s: Shop, i: number, first: Shop['want']): Job {
   s.on = true; s.want = first; const clerk = r.who('Clerk'), gun = holdingGun(), fast = bondLevel() >= 3 && G.partner ? 2 : G.partner ? 1.35 : 1; let t = 0, rang = false, noise = 0, took = 0;
   const ring = (line: string) => { rang = true; crime(80); alarmed(17); if (clerk && !clerk.dead) say('Clerk', line); else say(G.partner ? other() : 'Alarm', G.partner ? 'That’s the alarm. We should be somewhere else.' : 'Somebody outside has called it in.'); post('VesperAlerts', `Alarm at ${r.name}. Shoppers advised to shop elsewhere.`); };
-  if (clerk && !clerk.dead) { if (gun) { clerk.act = 'hands'; say('Clerk', pick(PLEA)); me().aim = 1.2; me().h = Math.atan2(clerk.x - me().x, clerk.z - me().z); } else say('Clerk', 'Hey! Staff only back here!'); }
+  if (clerk && !clerk.dead) { if (gun) { clerk.act = 'hands'; say('Clerk', pick(PLEA)); riot(r, false); me().aim = 1.2; me().h = Math.atan2(clerk.x - me().x, clerk.z - me().z); } else say('Clerk', 'Hey! Staff only back here!'); }
   const side = (dt: number) => { t += dt; G.unseen = 0; if (!clerk || clerk.dead) { if (clerk) clerk.act = ''; if (!rang && t + noise * 5 > 26) ring(''); } else if (!rang && t + noise * 5 > (gun ? 19 : 5)) ring(gun ? 'I pressed the button. I’m sorry. It’s policy.' : 'I’m calling the police! I’m actually doing it!'); if (clerk && !clerk.dead && gun) clerk.h = Math.atan2(me().x - clerk.x, me().z - clerk.z); };
   try {
     while (G.room === r) {
@@ -91,7 +91,7 @@ function* cards(): Job {
 function* slots(r: Room): Job {
   if (G.save.cash < 20) throw new Fail('Twenty dollars a pull'); addCash(-20); place(r, 6.55, 5.65, Math.PI / 2); G.freeze = true; const S = ['Cherry', 'Bell', 'Star', 'Seven'], l = [0, 1, 2].map(() => Math.floor(Math.pow(Math.random(), 0.8) * 4)); if (Math.random() < 0.22) l[1] = l[2] = l[0]; for (let i = 0; i < 3; i++) { yield* wait(0.45); sfx.tap(); ui.banner(l.slice(0, i + 1).map(k => S[k]).join(' · '), '', 1.6); } const same = l[0] === l[1] && l[1] === l[2], pair = !same && (l[0] === l[1] || l[1] === l[2]), v = same ? [120, 200, 400, 1500][l[0]] : pair ? 25 : 0; ui.banner(l.map(k => S[k]).join(' · '), v ? `Pays ${money(v)}` : 'Nothing', 1.8); if (v) addCash(v); else sfx.deny(); yield* wait(0.9); G.freeze = false;
 }
-function casinoRoom(r: Room) { r.onEnter = () => { if (!G.save.done['Casino Orla']) say('Dealer', 'Welcome to the Orla. The exits are clearly marked and rarely used.'); }; r.spot({ x: -3.4, z: 4.6, label: 'High card', verb: 'Sit in', show: free, act: () => start(cards(), 'High card', { key: 'Casino Orla', kind: 'Fifty, two-fifty or a thousand a hand' }) }); r.spot({ x: 6.4, z: 5.65, label: 'Slots', verb: 'Pull ($20)', show: free, act: () => start(slots(r), 'Slots', { key: 'Casino Orla', kind: '' }) }); }
+function casinoRoom(r: Room) { r.onEnter = () => { if (!G.save.done['Casino Orla']) say('Dealer', 'Welcome to the Orla. The exits are clearly marked and rarely used.'); }; r.spot({ x: -3.4, z: 4.6, label: 'High card', verb: 'Sit in', show: () => free() && staffed(r, 'Dealer')(), act: () => start(cards(), 'High card', { key: 'Casino Orla', kind: 'Fifty, two-fifty or a thousand a hand' }) }); r.spot({ x: 6.4, z: 5.65, label: 'Slots', verb: 'Pull ($20)', show: free, act: () => start(slots(r), 'Slots', { key: 'Casino Orla', kind: '' }) }); }
 
 /* ------------------------------------------------------------------ burglary */
 
@@ -117,7 +117,7 @@ export function* crackShowHome(enter: (r: Room) => void): Job {
 export function* bankJob(enter: (r: Room) => void): Job {
   const r = room('bank'); yield* byDoor(r, 'Go in and be polite. Briefly', enter); r.part.vault.rotation.y = 0; swing(r, 'vault', 0); const cash = [0, 1, 2].map(i => r.part['cash' + i]), got = [false, false, false]; cash.forEach(c => (c.visible = true)); let go = false;
   const o = r.world(0, 11.3), m = addMarker({ ...o, y: r.y, r: 0.9, label: 'Vault', verb: 'Set the drill', color: 0xfff3dc, glyph: '', show: () => G.room === r && !go, act: () => { go = true; } }); temp.push(m); yield* until('Set the drill on the vault', () => go, { goal: () => o, fail: () => !G.room && 'You walked out of your own robbery' });
-  for (const q of r.people) q.act = 'hands'; r.part.drill.visible = true; say(G.partner ? other() : 'Dee, by radio', 'Everybody stay exactly as frightened as you are. Forty seconds!'); crime(170); alarmed(999); let t = 40, next = 5, k = 0;
+  riot(r, false); r.part.drill.visible = true; say(G.partner ? other() : 'Dee, by radio', 'Everybody stay exactly as frightened as you are. Forty seconds!'); crime(170); alarmed(999); let t = 40, next = 5, k = 0;
   try { while (t > 0) { const dt = yield; t -= dt; G.unseen = 0; alarmed(999); ui.objective('Hold the bank until the vault opens'); ui.progress(`Drilling, ${Math.ceil(t)} s`, 1 - t / 40); G.goal = o; if (!G.room) throw new Fail('You left the vault behind'); if (Math.random() < 0.3) burst(o.x, r.y + 1, o.z + 1, 0xffdf90, 2, 4, 0.03, 0.3); if ((next -= dt) <= 0 && k < 4) { next = 9; k++; raid(r, k > 2 ? 3 : 2, k > 2 ? ['shotgun', 'smg'] : ['pistol']); } } } finally { ui.progress('', 0); }
   r.part.drill.visible = false; swing(r, 'vault', -1.9); sfx.crash(14); G.shake = 0.6; say(G.partner ? other() : 'Dee, by radio', 'It’s open! Take the tables, leave the furniture.');
   while (got.some(g => !g)) { const i = got.findIndex((g, j) => !g && near(r, -3.2 + j * 3.2, 15.6) < 1.6); ui.objective(`Bag the cash. ${got.filter(g => !g).length} tables left`); const n = got.findIndex(g => !g); G.goal = r.world(-3.2 + n * 3.2, 15.6); G.unseen = 0; if (i >= 0) { const ok = yield* work('Bagging the money', 1.4); if (ok) { got[i] = true; cash[i].visible = false; addCash(500); } } else yield; if (!G.room) break; }
@@ -126,13 +126,18 @@ export function* bankJob(enter: (r: Room) => void): Job {
 
 /* ------------------------------------------------------------------ the quiet rooms, and hooking it all up */
 
+/** Tills outside the ten little shops: walk round the counter and help yourself. */
+const TILL: Record<string, [number, number, number, number]> = { diner: [3.8, 7.45, 180, 320], guns: [1.9, 6.45, 300, 520], casino: [2.6, 14.05, 900, 1600], bank: [-2.6, 10.45, 800, 1400] };
+function* grab(r: Room): Job { const [, , a, b] = TILL[r.kind], d = r.part.drawer, z = d.position.z; riot(r); let n = 0; const ok = yield* work('Emptying the till', 2.6, k => { d.position.z = z + Math.min(0.3, k * 2); if (k * 4 > n + 1) { n++; addCash(Math.round(rnd(a, b) / 4)); } }); if (!n) { d.position.z = z; throw new Fail(''); } if (ok) addCash(Math.round(rnd(a, b) / 4)); r.empty = G.time + 300; crime(30); post('VesperAlerts', `Till emptied at ${r.name}. Staff described the thief as “right there”.`); yield* until('Lose the police', () => wanted() === 0); }
+function tillSpot(r: Room) { const t = TILL[r.kind]; if (t) r.spot({ x: t[0], z: t[1], label: 'Till', verb: 'Empty the till', r: 0.6, show: () => free() && G.time > r.empty, act: () => { r.part.drawer.position.z = r.part.till.position.z; start(grab(r), 'Hold-up', { respect: 8, key: `Till ${r.id}`, kind: r.name }); } }); }
+const staffed = (r: Room, name: string) => () => { const q = r.who(name); return !r.riot && !!q && !q.dead; };
 function quiet(r: Room) {
-  if (r.kind === 'guns') { r.onEnter = () => { if (Math.random() < 0.4) say('Broker', pick(['No returns. No questions either.', 'That one’s mine. That one too. The rest have prices.'])); }; r.spot({ x: -0.9, z: 4.8, label: 'Counter', verb: 'Shop', r: 1.2, act: gunShop }); }
-  if (r.kind === 'diner') { r.spot({ x: 0.4, z: 5, label: 'Counter', verb: 'Order', r: 1, act: diner }); r.onEnter = () => { if (Math.random() < 0.5) say('Cook', pick(['Sit anywhere that isn’t sticky.', 'Pie’s cherry. It’s always cherry.'])); }; }
+  if (r.kind === 'guns') { r.onEnter = () => { if (Math.random() < 0.4) say('Broker', pick(['No returns. No questions either.', 'That one’s mine. That one too. The rest have prices.'])); }; r.spot({ x: -0.9, z: 4.8, label: 'Counter', verb: 'Shop', r: 1.2, show: staffed(r, 'Broker'), act: gunShop }); }
+  if (r.kind === 'diner') { r.spot({ x: 0.4, z: 5, label: 'Counter', verb: 'Order', r: 1, show: staffed(r, 'Cook'), act: diner }); r.onEnter = () => { if (Math.random() < 0.5) say('Cook', pick(['Sit anywhere that isn’t sticky.', 'Pie’s cherry. It’s always cherry.'])); }; }
   if (r.kind === 'home') { r.spot({ x: 2.4, z: 9, label: 'Bed', verb: 'Sleep', act: rest }); r.spot({ x: 4.1, z: 2.6, label: 'Wardrobe', verb: 'Get changed', act: () => { const o = r.world(2.9, 2.6); wardrobe(o.x, o.z, r.y); } }); r.spot({ x: 0.6, z: 8.2, label: 'Table', verb: 'Hire crew', r: 0.6, act: hire }); }
 }
 export function initIndoors(villa: { x: number; z: number }, call: { x: number; z: number }, gym: { x: number; z: number; h: number }, casino: { x: number; z: number; h: number }) {
   const h = (o: { x: number; z: number }) => ({ h: 0, ...o }); addRoom('gym', 'gym', 'Boxing gym', gym); addRoom('casino', 'casino', 'Casino Orla', casino); addRoom('villa', 'house', 'Crest Hill villa', h(villa), 1); addRoom('call', 'house', 'Maple Grove house', h(call), 0); addRoom('show', 'house', 'Kestrel show home', h({ x: 352, z: -604 }), 2);
-  for (const r of rooms) { const i = r.id.startsWith('till') ? +r.id.slice(4) : -1; if (i >= 0) shopRoom(r, i); else if (r.kind === 'gym') gymRoom(r); else if (r.kind === 'casino') casinoRoom(r); else if (r.kind === 'house' && r.id !== 'show') houseRoom(r); else quiet(r); }
+  for (const r of rooms) { tillSpot(r); const i = r.id.startsWith('till') ? +r.id.slice(4) : -1; if (i >= 0) shopRoom(r, i); else if (r.kind === 'gym') gymRoom(r); else if (r.kind === 'casino') casinoRoom(r); else if (r.kind === 'house' && r.id !== 'show') houseRoom(r); else quiet(r); }
 }
 export const resetIndoors = () => { for (const s of shops) s.back = 0; };

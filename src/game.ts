@@ -367,7 +367,8 @@ function updatePerson(p: Person, dt: number) {
   if (p === G.player) return; if (p.dummy) { p.vx = p.vz = p.speed = 0; return; }
   if (p.cast) { stand(p, dt); const o = pos(); if (dist(o.x, o.z, p.x, p.z) < 9) p.h += angDiff(p.h, headingTo(p.x, p.z, o.x, o.z)) * ease(5, dt); return; }
   if (p.side === 'civ') {
-    if (p.hold && p.mission) { stand(p, dt); return; }
+    if (p.goal) { walk(p, p.goal.x, p.goal.z, 5.2, dt); if (dist(p.x, p.z, p.goal.x, p.goal.z) < 0.9) p.gone = true; return; }
+    if (p.hold && p.mission) { stand(p, dt); if (p.greets && dist(p.x, p.z, G.player.x, G.player.z) < 5) p.h += angDiff(p.h, headingTo(p.x, p.z, G.player.x, G.player.z)) * ease(5, dt); return; }
     if (p.panic > 0) { p.panic -= dt; const f = p.foe ? (p.foe.car ?? p.foe) : p, a = headingTo(f.x, f.z, p.x, p.z); walk(p, p.x + Math.sin(a) * 10, p.z + Math.cos(a) * 10, 5.6, dt); return; }
     if (p.we >= 0) { const e = edges[p.we]; p.ws += p.wd * 1.45 * dt; if (p.ws > e.len - e.rb || p.ws < e.ra) { p.wd = p.ws < e.ra ? 1 : -1; p.ws = clamp(p.ws, e.ra, e.len - e.rb); } const o = at(e, p.ws + p.wd * 1.5), w = e.kind === 'bridge' ? e.hw - 0.9 : e.hw + 1.5; if (dist(p.x, p.z, o.x, o.z) > 26) p.gone = true; walk(p, o.x - o.dz * p.side2 * w, o.z + o.dx * p.side2 * w, 1.5, dt); return; }
     if (p.blk < 0) { stand(p, dt); return; } const [cx, cz] = cornersOf(p.blk)[p.corner]; walk(p, cx, cz, 1.45, dt);
