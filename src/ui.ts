@@ -1,12 +1,13 @@
 import { DISTRICTS, GANGS, WEAPONS } from './config';
 import { audio, setAudio, sfx } from './audio';
-import { G, cam, freshSave, markers, owned, pickWeapon, pos, rank, wanted, writeSave } from './game';
+import { G, cam, freshSave, income, maxHp, other, markers, owned, pickWeapon, pos, rank, wanted, writeSave } from './game';
 import { camera, quality, resize, setShadows } from './gfx';
 import { inp, releaseAll } from './input';
 import { field, gps, type Field } from './roads';
 import { clamp, dist, money } from './math';
 import { RANKS } from './config';
 import { MAP, drawMap } from './world';
+import { openPhone, unread } from './phone';
 import * as THREE from 'three';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -28,6 +29,12 @@ export function objective(t: string) { set('goalText', t); show('goal', !!t); }
 export function timer(s: number | null) { show('clock', s !== null); if (s !== null) { const v = Math.max(0, Math.ceil(s)); set('clock', `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`); $('clock').classList.toggle('hot', v <= 10); } }
 export function war(t: string) { set('war', t); show('war', !!t); }
 export function say(who: string, text: string) { talk.push({ who, text, t: clamp(1.4 + text.length * 0.05, 2.4, 6) }); }
+export const talking = () => talk.length > 0;
+/** Letterbox for scenes; everything but the subtitles goes away. */
+export function film(on: boolean) { document.body.classList.toggle('film', on); }
+/** The timing bar: v is the needle, c the centre of the bright part. */
+export function meter(label: string, v: number, c: number, size: number) { show('meter', !!label); if (!label) return; set('meterText', label); $('needle').style.left = v * 100 + '%'; const z = $('zone'); z.style.left = (c - size / 2) * 100 + '%'; z.style.width = size * 100 + '%'; }
+export function progress(label: string, k: number) { show('prog', !!label); if (label) { set('progText', label); $('progBar').style.transform = `scaleX(${clamp(k, 0, 1)})`; } }
 export function hush() { talk.length = 0; show('talk', false); }
 export function flash() { $('hurt').animate([{ opacity: 0.75 }, { opacity: 0 }], { duration: 380 }); }
 export function fade(on: boolean, black = false) { $('fade').className = on ? (black ? 'black' : 'dim') : ''; }
@@ -78,16 +85,16 @@ function arms(open: boolean) {
 
 /* ---------------------------------------------------------------- menus */
 
-export interface Row { label: string; note?: string; price?: number; tag?: string; off?: boolean; go: () => void; keep?: boolean }
-let menuNo = 0;
-export function openMenu(title: string, note: string, rows: () => Row[]) {
-  const me = ++menuNo;
+export interface Row { label: string; note?: string; price?: number; tag?: string; off?: boolean; go: () => void; keep?: boolean; plain?: boolean }
+let menuNo = 0; const box0 = () => $('rows').closest('.panel') as HTMLElement;
+export function openMenu(title: string, note: string, rows: () => Row[], lock = false) {
+  const me = ++menuNo; $('sheetX').hidden = lock; box0().scrollTop = 0;
   releaseAll(); arms(false); G.mode = 'menu'; show('sheet', true); set('sheetA', title); set('sheetB', note); const box = $('rows');
   const draw = () => {
     set('sheetCash', money(G.save.cash)); box.replaceChildren(...rows().map(r => {
-      const b = document.createElement('button'), poor = r.price !== undefined && r.price > G.save.cash; b.className = 'row'; b.disabled = !!r.off || poor;
+      const b = document.createElement('button'), poor = r.price !== undefined && r.price > G.save.cash; b.className = r.plain ? 'row plain' : 'row'; if (r.plain) { b.tabIndex = -1; } b.disabled = !!r.off || poor;
       const l = document.createElement('span'), s = document.createElement('small'), v = document.createElement('b'); l.textContent = r.label; s.textContent = r.note ?? ''; if (r.note) l.append(s); v.textContent = r.tag ?? (r.price !== undefined ? money(r.price) : ''); b.append(l, v);
-      b.onclick = () => { if (r.price) G.save.cash -= r.price; r.go(); if (r.price) sfx.cash(); else sfx.tap(); if (menuNo !== me) return; if (r.keep === false) closeMenu(); else { const y = box.closest('.panel')!.scrollTop; draw(); box.closest('.panel')!.scrollTop = y; } }; return b;
+      b.onclick = () => { if (r.plain) return; if (r.price) G.save.cash -= r.price; r.go(); if (r.price) sfx.cash(); else sfx.tap(); if (menuNo !== me) return; if (r.keep === false) closeMenu(); else { const y = box.closest('.panel')!.scrollTop; draw(); box.closest('.panel')!.scrollTop = y; } }; return b;
     }));
   }; draw();
 }
@@ -97,7 +104,7 @@ export function togglePause() { if (G.mode === 'play') { releaseAll(); G.mode = 
 const gfxName = () => (quality.auto ? 'Auto' : quality.shadows ? 'High' : 'Low');
 function drawPause() {
   drawBigMap(); const s = G.save, r = rank(), nxt = RANKS[r + 1]; set('stRank', RANKS[r][1]); set('stNext', nxt ? `${nxt[0] - s.respect} respect to ${nxt[1]}` : 'Nobody left to impress'); $('stBar').style.width = (nxt ? clamp((s.respect - RANKS[r][0]) / (nxt[0] - RANKS[r][0]), 0, 1) : 1) * 100 + '%';
-  const own = s.turf.filter(t => t === 0).length; set('stCash', money(s.cash)); set('stTurf', `${own} of ${DISTRICTS.length}`); set('stPay', money(DISTRICTS.reduce((a, d, i) => a + (s.turf[i] === 0 ? d.income : 0), 0)) + ' / min'); set('stCrew', String(G.people.filter(q => q.crew && !q.dead).length));
+  const own = s.turf.filter(t => t === 0).length; set('stCash', money(s.cash)); set('stTurf', `${own} of ${DISTRICTS.length}`); set('stPay', money(income()) + ' / min'); set('stCrew', String(G.people.filter(q => q.crew && !q.dead).length));
   set('optSound', audio.sound ? 'Sound on' : 'Sound off'); set('optMusic', audio.music ? 'Music on' : 'Music off'); set('optGfx', 'Graphics: ' + gfxName()); set('optNew', sure ? 'Tap again to erase' : 'New game');
 }
 export function initUi(onNew: () => void) {
@@ -105,7 +112,8 @@ export function initUi(onNew: () => void) {
   $('optSound').onclick = () => { audio.sound = !audio.sound; setAudio(); drawPause(); }; $('optMusic').onclick = () => { audio.music = !audio.music; setAudio(); drawPause(); };
   $('optGfx').onclick = () => { if (quality.auto) { quality.auto = false; quality.ratio = quality.max; setShadows(true); } else if (quality.shadows) { quality.ratio = Math.min(1, quality.max); setShadows(false); } else { quality.auto = true; quality.ratio = Math.min(1.5, quality.max); setShadows(true); } resize(); drawPause(); };
   $('optNew').onclick = () => { if (!sure) { sure = true; drawPause(); return; } G.save = freshSave(); closeMenu(); onNew(); };
-  mapInput();
+  mapInput(); $('bPhone').onclick = () => { if (G.mode === 'play' && !G.cut && !G.freeze && !G.seat && !G.dive) openPhone(); };
+  for (const id of ['meter', 'filmTap']) $(id).addEventListener('pointerdown', e => { e.preventDefault(); inp.tap = true; });
 }
 
 /* ---------------------------------------------------------------- per frame */
@@ -114,13 +122,15 @@ const SHORT: Partial<Record<string, string>> = { rifle: 'Rifle', lmg: 'MG', snip
 let frame = 0; const v = new THREE.Vector3();
 export function updateUi(dt: number) {
   frame++; if (toastT > 0 && (toastT -= dt) <= 0) show('toast', false); if (bannerT > 0 && (bannerT -= dt) <= 0) show('banner', false); if (placeT > 0 && (placeT -= dt) <= 0) $('place').classList.remove('in'); if (popT > 0 && (popT -= dt) <= 0) $('pop').className = '';
-  if (talk.length) { const t = talk[0]; set('who', t.who); set('line', t.text); show('talk', true); if ((t.t -= dt) <= 0) { talk.shift(); if (!talk.length) show('talk', false); } }
+  if (talk.length && (bannerT <= 0 || document.body.classList.contains('film') || !$('talk').hidden)) { const t = talk[0]; set('who', t.who); set('line', t.text); show('talk', true); if ((t.t -= dt) <= 0) { talk.shift(); if (!talk.length) show('talk', false); } }
   const p = G.player, w = wanted(), s = G.save, gun = WEAPONS[p.weapon], hot = G.unseen > 0 && Math.floor(G.time * 3) % 2 === 0;
-  set('cash', money(s.cash)); $('hp').style.transform = `scaleX(${clamp(p.hp / 100, 0, 1)})`; $('ar').style.transform = `scaleX(${clamp(s.armor / 100, 0, 1)})`; show('arBar', s.armor > 0);
+  set('cash', money(s.cash)); $('hp').style.transform = `scaleX(${clamp(p.hp / maxHp(), 0, 1)})`; $('ar').style.transform = `scaleX(${clamp(s.armor / 100, 0, 1)})`; show('arBar', s.armor > 0);
   const st = w + (hot ? 'h' : ''); if (cache.get('stars') !== st) { cache.set('stars', st); [...$('stars').children].forEach((e, i) => (e.className = i < w ? (hot ? 'dim' : 'lit') : '')); $('stars').hidden = !w; }
   const car = !!p.car, m = car ? 'car' : 'foot'; if (cache.get('mode') !== m) { cache.set('mode', m); document.body.dataset.mode = m; }
   set('gunName', SHORT[p.weapon] ?? gun.name); set('gunAmmo', gun.melee ? '' : String(s.guns[p.weapon] ?? 0)); show('bSwap', Object.keys(s.guns).length > 1); show('bFire', !car || !gun.melee); $('bFire').classList.toggle('melee', gun.melee);
-  show('bEnter', car || !!G.nearCar); set('enterText', car ? 'Get out' : G.nearCar?.driver === 'ai' ? 'Jack' : 'Drive'); show('bAct', !!G.near && G.mode === 'play'); if (G.near) set('actText', G.near.verb);
+  show('bEnter', (car || !!G.nearCar) && !G.dive); set('enterText', car ? (p.car!.def.kind === 'plane' && p.car!.air ? 'Jump' : 'Get out') : G.nearCar?.def.kind === 'plane' ? 'Fly' : G.nearCar?.def.kind === 'boat' ? 'Board' : G.nearCar?.driver === 'ai' ? 'Jack' : 'Drive'); show('bAct', !!G.near?.verb && G.mode === 'play'); if (G.near) set('actText', G.near.verb);
+  show('bSwitch', !!G.partner && G.mode === 'play' && !G.dive); if (G.partner) set('switchText', other()[0]); show('dot', unread > 0); set('desc', w && G.desc ? `Looking for: ${G.desc}` : ''); $('desc').classList.toggle('shed', G.unseen > 0 && w > 0);
+  show('bDive', !!G.dive && !G.dive.open); $('hud').classList.toggle('still', !!(G.freeze || G.seat)); if (car) document.body.dataset.kind = p.car!.def.kind ?? ''; else document.body.dataset.kind = '';
   show('bustWarn', G.bust > 0.25 && G.mode === 'play'); if (G.bust > 0.25) $('bustBar').style.transform = `scaleX(${clamp(G.bust / 2.2, 0, 1)})`;
   if (inp.arms) { inp.arms = false; if (Object.keys(s.guns).length > 1) arms(!G.slow); } show('scope', G.scope && G.mode === 'play');
   const g = goalNow(), o = pos(); { const d = g ? dist(o.x, o.z, g.x, g.z) : 0; set('dist', !g ? '' : d < 950 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(1)} km`); };

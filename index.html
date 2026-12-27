@@ -14,7 +14,7 @@
 
 <main id="title">
   <h1>Vesper<br>Bay</h1>
-  <p>One bus ticket, forty dollars, ten districts to take.</p>
+  <p>One bus ticket, forty dollars, two of you against the bay.</p>
   <div id="start"><button id="go" class="main">Start</button><button id="fresh" hidden>New game</button></div>
   <p id="fail" hidden>This game needs WebGL 2, and this browser has it switched off. Try an up-to-date Safari or Chrome.</p>
 </main>
@@ -25,15 +25,18 @@
   <div id="aim" hidden><svg viewBox="-24 -24 48 48"><path d="M-20-9V-20H-9M9-20H20V-9M20 9V20H9M-9 20H-20V9"/></svg><i><b id="aimHp"></b></i></div>
 
   <button id="mapBtn" aria-label="Map and pause"><canvas id="radar" width="240" height="240"></canvas><span id="dist"></span></button>
+  <div id="tools"><button id="bPhone" aria-label="Phone"><svg viewBox="0 0 48 48"><rect x="14" y="5" width="20" height="38" rx="4"/><path d="M21 37h6"/></svg><i id="dot" hidden></i></button><button id="bSwitch" class="tool" data-k="switch" data-tap aria-label="Switch character" hidden><b id="switchText"></b></button></div>
   <div id="stats">
     <div id="cash">$0</div><div id="pop"></div>
     <div class="bar"><i id="hp"></i></div><div class="bar ar" id="arBar" hidden><i id="ar"></i></div>
     <div id="stars" hidden><i></i><i></i><i></i><i></i><i></i></div>
+    <div id="desc"></div>
   </div>
   <div id="top">
     <div id="goal" hidden><span id="goalText"></span></div>
     <div id="clock" hidden></div>
     <div id="war" hidden></div>
+    <div id="prog" hidden><span id="progText"></span><i><b id="progBar"></b></i></div>
     <div id="toast" hidden></div>
     <div id="talk" hidden><b id="who"></b><span id="line"></span></div>
   </div>
@@ -56,6 +59,9 @@
     <button id="bHand" class="btn" data-k="hand"><span>Drift</span></button>
   </div>
   <div id="fade"></div>
+  <div id="filmTap"></div>
+  <div id="meter" hidden><p id="meterText"></p><div class="track"><i id="zone"></i><b id="needle"></b></div><span>Tap when it’s in the bright part</span></div>
+  <button id="bDive" class="btn" data-k="act" data-tap hidden>Open</button>
 
   <section id="sheet" hidden><div class="panel">
     <header><div><h2 id="sheetA"></h2><p id="sheetB"></p></div><b id="sheetCash"></b></header>
@@ -69,7 +75,7 @@
       <dl><div><dt>Cash</dt><dd id="stCash"></dd></div><div><dt>Turf</dt><dd id="stTurf"></dd></div><div><dt>Income</dt><dd id="stPay"></dd></div><div><dt>Crew</dt><dd id="stCrew"></dd></div></dl>
       <button id="resume" class="main">Back to the street</button>
       <div class="opts"><button id="optSound"></button><button id="optMusic"></button><button id="optGfx"></button><button id="optNew"></button></div>
-      <p class="kb">Keyboard: WASD move, drag to look, F car, E use, Space attack or drift, J shoot, Q weapon, M map.</p>
+      <p class="kb">Keyboard: WASD move, drag to look, F car, E use, Space attack or drift, J shoot, Q weapon, T swap character, M map.</p>
     </div>
   </div></section>
 </div>

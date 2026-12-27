@@ -1,12 +1,12 @@
 // The road network: one graph for traffic, police and GPS, plus the raised surfaces ("decks") that cars drive on.
 import * as THREE from 'three';
-import { COLS, D, HX, HZ, ROWS, SUPER, X, Z } from './config';
+import { COLS, D, HX, HZ, JETTIES, RAMPS, ROWS, SUPER, X, Z } from './config';
 import { addSolid } from './collide';
 import { SEA, carve, press, cityH, gridH, inCity, kerbAt, landH } from './terrain';
 import { clamp, lerp } from './math';
 
 export interface V3 { x: number; y: number; z: number }
-export type Kind = 'street' | 'road' | 'lane' | 'freeway' | 'ramp' | 'bridge' | 'pier';
+export type Kind = 'street' | 'road' | 'lane' | 'freeway' | 'ramp' | 'bridge' | 'pier' | 'stunt';
 export interface Edge { id: number; a: number; b: number; p: V3[]; cum: number[]; len: number; hw: number; lanes: number[]; kind: Kind; one: boolean; v: number; ra: number; rb: number; park: number; name: string }
 export interface Node { x: number; y: number; z: number; out: { e: number; dir: 1 | -1 }[]; sig: boolean; r: number }
 export const nodes: Node[] = [], edges: Edge[] = [];
@@ -126,7 +126,9 @@ for (const { s, i, n } of made) {
 }
 // The pleasure pier and the beach steps are walkable decks that no traffic uses
 export const extras: Edge[] = []; { const mk = (p: V3[], hw: number) => { const e = { id: -1, a: 0, b: 0, p, cum: [0], len: 1, hw, lanes: [], kind: 'pier' as Kind, one: false, v: 0, ra: 0, rb: 0, park: 0, name: '' }; for (let i = 1; i < p.length; i++) e.cum.push(e.cum[i - 1] + Math.hypot(p[i].x - p[i - 1].x, p[i].z - p[i - 1].z)); e.len = e.cum[e.cum.length - 1]; extras.push(e); };
-  mk([{ x: 268, y: 0.2, z: D + 24 }, { x: 268, y: 1.4, z: D + 44 }, { x: 268, y: 1.4, z: D + 130 }], 9); for (const x of [160, 400]) mk([{ x, y: 0.12, z: D + 24 }, { x, y: 0.12, z: D + 31 }, { x, y: gridH(x, D + 44) + 0.05, z: D + 44 }], 4); }
+  mk([{ x: 268, y: 0.2, z: D + 24 }, { x: 268, y: 1.4, z: D + 44 }, { x: 268, y: 1.4, z: D + 130 }], 9); for (const j of JETTIES) mk([{ x: j.x, y: Math.max(0.5, gridH(j.x, j.z0) + 0.1), z: j.z0 }, { x: j.x, y: 0.5, z: (j.z0 + j.z1) / 2 }, { x: j.x, y: 0.5, z: j.z1 }], 2.2);
+  for (const r of RAMPS) { const s = Math.sin(r.h), c = Math.cos(r.h), y = landH(r.x, r.z) + kerbAt(r.x, r.z), p = [0, 4, 8, 12, 15].map(d => ({ x: r.x + s * d, y: y + 0.02 + r.rise * (d / 15) ** 1.35, z: r.z + c * d })); mk(p, 2.3); extras[extras.length - 1].kind = 'stunt'; addSolid(r.x + s * 14.6, r.z + c * 14.6, 4.4, 0.6, y - 1, y + r.rise - 0.75, r.h); }
+  for (const x of [160, 400]) mk([{ x, y: 0.12, z: D + 24 }, { x, y: 0.12, z: D + 31 }, { x, y: gridH(x, D + 44) + 0.05, z: D + 44 }], 4); }
 for (const e of edges) if (e.kind !== 'street') deck(e); for (const e of extras) deck(e);
 
 /* ------------------------------------------------------------------ rails: solid, and skipped where two decks join */

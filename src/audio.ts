@@ -33,11 +33,12 @@ let lastCrash = 0;
 export const sfx = {
   shot(w: string, d: number) { const v = 1 / (1 + d * 0.05); if (w === 'shotgun') { hiss(1400, 0.4, 0.9 * v); tone(130, 40, 0.22, 0.5 * v); } else if (w === 'smg') { hiss(2600, 0.1, 0.5 * v); tone(210, 70, 0.07, 0.25 * v); } else if (w === 'rifle' || w === 'lmg') { hiss(1900, 0.14, 0.55 * v); tone(150, 48, 0.1, 0.35 * v, 'triangle'); } else if (w === 'sniper' || w === 'revolver') { hiss(1500, 0.5, 0.8 * v); tone(120, 34, 0.26, 0.5 * v, 'triangle'); } else { hiss(2100, 0.2, 0.65 * v); tone(180, 50, 0.12, 0.35 * v); } },
   punch() { hiss(500, 0.12, 0.8); tone(120, 50, 0.1, 0.4, 'sine'); }, whoosh() { hiss(900, 0.14, 0.14, 'bandpass'); },
-  crash(v: number) { if (!ac || ac.currentTime - lastCrash < 0.12) return; lastCrash = ac.currentTime; const k = Math.min(1, v / 18); hiss(900 + k * 1400, 0.15 + k * 0.35, 0.25 + k * 0.6); tone(90, 35, 0.2, 0.4 * k, 'triangle'); },
+  crash(v: number) { if (!ac || !Number.isFinite(v) || ac.currentTime - lastCrash < 0.12) return; lastCrash = ac.currentTime; const k = Math.min(1, v / 18); hiss(900 + k * 1400, 0.15 + k * 0.35, 0.25 + k * 0.6); tone(90, 35, 0.2, 0.4 * k, 'triangle'); },
   rocket() { hiss(700, 0.9, 0.6, 'bandpass'); tone(200, 60, 0.4, 0.25, 'triangle'); },
   boom() { hiss(600, 1.3, 1.1); tone(90, 25, 0.9, 0.9, 'sine'); }, cash() { tone(880, 880, 0.07, 0.12); if (ac) tone(1318, 1318, 0.16, 0.12, 'square', ac.currentTime + 0.07); },
   tap() { tone(520, 420, 0.05, 0.08, 'triangle'); }, deny() { tone(160, 120, 0.16, 0.14); }, door() { hiss(420, 0.12, 0.5); }, horn(v = 1) { tone(392, 390, 0.32, 0.08 * v, 'sawtooth'); tone(494, 492, 0.32, 0.08 * v, 'sawtooth'); },
   win() { if (!ac) return; [523, 659, 784, 1046].forEach((f, i) => tone(f, f, 0.32, 0.13, 'triangle', ac!.currentTime + i * 0.11)); }, fail() { if (!ac) return; [330, 277, 220].forEach((f, i) => tone(f, f * 0.98, 0.4, 0.15, 'triangle', ac!.currentTime + i * 0.17)); },
+  swap() { hiss(1200, 0.16, 0.16, 'bandpass'); tone(330, 660, 0.14, 0.08, 'triangle'); }, ping() { tone(1450, 1380, 0.3, 0.14, 'triangle'); hiss(3000, 0.05, 0.2); }, splash() { hiss(900, 0.6, 0.4); },
   star() { tone(700, 980, 0.18, 0.12); },
 };
 export function loops(engineOn: boolean, speed: number, max: number, throttle: number, sirenVol: number, slip: number) {

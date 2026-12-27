@@ -2,7 +2,7 @@ import { G } from './game';
 import { clamp } from './math';
 
 /** One shared control state, fed by touch, mouse and keyboard. */
-export const inp = { mx: 0, my: 0, lx: 0, ly: 0, fire: false, gas: false, brake: false, hand: false, horn: false, enter: false, swap: false, act: false, arms: false };
+export const inp = { mx: 0, my: 0, lx: 0, ly: 0, fire: false, gas: false, brake: false, hand: false, horn: false, enter: false, swap: false, act: false, arms: false, switch: false, tap: false };
 const keys = new Set<string>(), $ = (id: string) => document.getElementById(id)!;
 let stickId = -1, lookId = -1, sx = 0, sy = 0, lx = 0, ly = 0, stickX = 0, stickY = 0, touched = false;
 const R = 52;
@@ -33,7 +33,7 @@ export function initInput(onPause: () => void) {
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) pad.addEventListener(t, end);
 
   // Buttons: held ones also steer the camera when the thumb slides, so you can aim while firing
-  for (const b of document.querySelectorAll<HTMLElement>('.btn')) {
+  for (const b of document.querySelectorAll<HTMLElement>('.btn,.tool')) {
     const k = b.dataset.k!, tap = b.dataset.tap !== undefined; let bx = 0, by = 0, id = -1;
     b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (id >= 0) return; id = e.pointerId; bx = e.clientX; by = e.clientY; try { b.setPointerCapture(id); } catch { /* ignore */ } b.classList.add('on'); if (tap) (inp as unknown as Record<string, boolean>)[k] = true; else held.add(k); });
     b.addEventListener('pointermove', e => { if (e.pointerId !== id || k !== 'fire') return; look(e.clientX - bx, e.clientY - by, true); bx = e.clientX; by = e.clientY; });
@@ -43,7 +43,7 @@ export function initInput(onPause: () => void) {
   addEventListener('keydown', e => {
     if (e.repeat || e.metaKey || e.ctrlKey) return; const c = e.code; keys.add(c);
     if (c === 'Escape' || c === 'KeyM' || c === 'KeyP') onPause(); if (G.mode !== 'play') return;
-    if (c === 'KeyF') inp.enter = true; if (c === 'KeyE') inp.act = true; if (c === 'KeyQ') inp.swap = true; if (c === 'KeyH') inp.horn = true;
+    if (c === 'Space' || c === 'KeyE') inp.tap = true; if (c === 'KeyF') inp.enter = true; if (c === 'KeyE') inp.act = true; if (c === 'KeyT') inp.switch = true; if (c === 'KeyQ') inp.swap = true; if (c === 'KeyH') inp.horn = true;
     if (c === 'Space' || c.startsWith('Arrow')) e.preventDefault();
   });
   addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', releaseAll);

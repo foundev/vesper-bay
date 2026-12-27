@@ -86,11 +86,11 @@ export const STASHES: { w: WeaponId; n: number; x: number; z: number }[] = [
   { w: 'grenade', n: 4, x: 380, z: 235 }, { w: 'rifle', n: 60, x: -345, z: -826 }, { w: 'sniper', n: 10, x: -446, z: 306 }, { w: 'launcher', n: 2, x: 905, z: -424 }, { w: 'lmg', n: 100, x: 560, z: 66 }, { w: 'grenade', n: 6, x: 300, z: 125 }, { w: 'shotgun', n: 16, x: 420, z: -612 },
 ];
 
-export type CarType = 'sedan' | 'coupe' | 'sports' | 'van' | 'pickup' | 'taxi' | 'police' | 'hatch' | 'jeep' | 'limo' | 'truck' | 'bus';
+export type CarType = 'sedan' | 'coupe' | 'sports' | 'van' | 'pickup' | 'taxi' | 'police' | 'hatch' | 'jeep' | 'limo' | 'truck' | 'bus' | 'boat' | 'plane' | 'jet';
 export interface CarDef {
   name: string; L: number; W: number; belt: number; roof: number;
   cab: [number, number]; top: [number, number];   // cabin and roof extents along the length (z)
-  max: number; acc: number; turn: number; grip: number; hp: number; value: number; paints: number[];
+  max: number; acc: number; turn: number; grip: number; hp: number; value: number; paints: number[]; kind?: 'boat' | 'plane';
 }
 export const CARS: Record<CarType, CarDef> = {
   sedan: { name: 'Corvina', L: 4.7, W: 1.95, belt: 0.92, roof: 1.46, cab: [-1.6, 1.0], top: [-1.15, 0.35], max: 27, acc: 9.5, turn: 2.1, grip: 7, hp: 110, value: 220, paints: [0x8fb8a8, 0xd9c7a0, 0xb4513a, 0x4c6f8c, 0xe6dfd0, 0x7b3b4e] },
@@ -104,6 +104,9 @@ export const CARS: Record<CarType, CarDef> = {
   jeep: { name: 'Ridgeback', L: 4.2, W: 1.95, belt: 1.1, roof: 1.85, cab: [-1.6, 0.7], top: [-1.5, 0.35], max: 28, acc: 12, turn: 2.2, grip: 8.5, hp: 170, value: 520, paints: [0x5c6b45, 0xb8893f, 0x8a3b2c, 0xd9d2bd] },
   limo: { name: 'Regent', L: 6.6, W: 2.0, belt: 0.95, roof: 1.48, cab: [-2.6, 1.6], top: [-2.1, 0.95], max: 30, acc: 9, turn: 1.7, grip: 7, hp: 160, value: 900, paints: [0x1d1b22, 0xf1ece0] },
   truck: { name: 'Bull 12', L: 8.4, W: 2.4, belt: 1.3, roof: 2.5, cab: [1.7, 4.05], top: [1.8, 3.6], max: 23, acc: 6.5, turn: 1.45, grip: 6.5, hp: 320, value: 650, paints: [0xc94a34, 0x3b7f8c, 0xe8dcc0, 0xd99a2f] },
+  boat: { name: 'Wavecutter', kind: 'boat', L: 6.6, W: 2.3, belt: 0.9, roof: 1.5, cab: [0, 1], top: [0, 0.6], max: 31, acc: 11, turn: 1.7, grip: 1.9, hp: 170, value: 700, paints: [0xf4ead8, 0xd94a30, 0x2f8f8f, 0xf0b23a] },
+  plane: { name: 'Gull 172', kind: 'plane', L: 7.4, W: 2.2, belt: 1.5, roof: 2.3, cab: [0, 1], top: [0, 0.6], max: 60, acc: 9, turn: 1.3, grip: 9, hp: 120, value: 4000, paints: [0xf4ead8, 0xf0b23a, 0x9fd0c2] },
+  jet: { name: 'Kestrel Seven', kind: 'plane', L: 17, W: 3.2, belt: 2.2, roof: 4, cab: [0, 1], top: [0, 0.6], max: 80, acc: 11, turn: 0.9, grip: 9, hp: 700, value: 20000, paints: [0xffffff] },
   bus: { name: 'City Bus', L: 10.4, W: 2.55, belt: 1.35, roof: 2.95, cab: [-5.1, 5.0], top: [-5.05, 4.85], max: 21, acc: 6, turn: 1.4, grip: 7, hp: 380, value: 500, paints: [0x1f9a94, 0xe8553a] },
 };
 
@@ -117,3 +120,40 @@ export const PLACES = {
   spray: spot(3, 6, 'w'), spray2: spot(6, 2, 's'), spray3: at(520, -303), chop: spot(4, 7, 'n'),
   bank: spot(3, 1, 's'), courier: spot(3, 4, 's'), race: spot(5, 7, 's'), villa: spot(0, 0, 's'),
 };
+
+/* ------------------------------------------------------------------ things to do */
+
+export const ZONES = DISTRICTS.map(d => d.name);
+export interface Business { name: string; zone: number; at: Spot; price: number; income: number; note: string }
+export const BUSINESSES: Business[] = [
+  { name: 'Hillside Gallery', zone: 0, at: spot(2, 1, 's'), price: 9000, income: 170, note: 'The paintings are bad. The invoices are excellent' },
+  { name: 'Club Undertow', zone: 1, at: spot(5, 0, 's'), price: 14000, income: 260, note: 'Open late, counted early' },
+  { name: 'Ironworks Scrap', zone: 2, at: spot(6, 1, 'e'), price: 5000, income: 105, note: 'Things go in as cars and come out as cubes' },
+  { name: 'Lantern Noodles', zone: 3, at: spot(1, 4, 'e'), price: 2500, income: 60, note: 'The one honest business on the list' },
+  { name: 'Mirador Motel', zone: 4, at: spot(3, 7, 's'), price: 8000, income: 155, note: 'Rooms by the hour, the night or the year' },
+  { name: 'Dry Dock Nine', zone: 5, at: spot(6, 5, 's'), price: 7000, income: 140, note: 'Boats leave here lighter than they arrived' },
+  { name: 'Tito’s Smokehouse', zone: 6, at: at(-392, 421), price: 6000, income: 125, note: 'Fish at the front, cigarettes at the back' },
+  { name: 'Maple Self-Storage', zone: 7, at: at(182, -486), price: 6500, income: 130, note: 'Nobody asks what’s in unit forty' },
+  { name: 'Kestrel Air Tours', zone: 8, at: at(812, -374), price: 16000, income: 290, note: 'Scenic routes over very quiet beaches' },
+  { name: 'Ridge Lodge', zone: 9, at: at(-222, -626), price: 10000, income: 190, note: 'Six rooms, a fireplace and no phone signal' },
+];
+/** Shops you can hold up, one or two to a zone. */
+export const TILLS: { name: string; zone: number; at: Spot }[] = [
+  { name: 'Hill Street Jewellers', zone: 0, at: spot(2, 3, 's') }, { name: 'Central Pharmacy', zone: 1, at: spot(5, 0, 'w') }, { name: 'Foundry Liquor', zone: 2, at: spot(6, 0, 's') }, { name: 'Corner Records', zone: 3, at: spot(2, 4, 's') }, { name: 'Lucky Reef Arcade', zone: 4, at: spot(3, 5, 's') },
+  { name: 'Quayside Bait', zone: 5, at: spot(6, 4, 's') }, { name: 'Perla Bakery', zone: 6, at: at(-300, 372) }, { name: 'Maple Market', zone: 7, at: at(181, -624) }, { name: 'Terminal Duty Free', zone: 8, at: at(870, -374) }, { name: 'Coast Road Bait', zone: 9, at: at(-262, -314) },
+];
+/** Mateo’s tapes: three to a zone. Found in order they tell you how he died. */
+export const TAPES: { x: number; z: number }[] = [
+  spot(0, 2, 'w'), spot(2, 0, 'n'), spot(1, 3, 'n'), spot(4, 0, 'n'), spot(3, 2, 'w'), spot(5, 3, 'n'), spot(6, 0, 'n'), spot(8, 2, 'e'), spot(6, 2, 'e'), spot(0, 7, 'w'), spot(1, 7, 's'), spot(2, 6, 'w'), { x: 262, z: 632 }, spot(4, 5, 'n'), spot(5, 6, 'e'),
+  spot(7, 4, 'n'), spot(8, 5, 'e'), spot(6, 7, 's'), { x: -590, z: 366 }, { x: -470, z: 224 }, { x: -446, z: 346 }, { x: 452, z: -612 }, { x: 58, z: -690 }, { x: 250, z: -654 }, { x: 664, z: -424 }, { x: 990, z: -600 }, { x: 905, z: -372 }, { x: -352, z: -826 }, { x: -588, z: -566 }, { x: -262, z: -556 },
+];
+/** Plywood and bad intentions. h is the way you drive up them. */
+export const RAMPS: { x: number; z: number; h: number; zone: number; rise: number }[] = [
+  { x: 120, z: D + 17, h: Math.PI / 2, zone: 4, rise: 2.8 }, { x: 308, z: D + 52, h: -Math.PI / 2, zone: 4, rise: 3.6 }, { x: -16, z: 452, h: Math.PI, zone: 3, rise: 2.8 }, { x: 520, z: -16, h: -Math.PI / 2, zone: 2, rise: 2.8 }, { x: 60, z: -16, h: Math.PI / 2, zone: 0, rise: 2.6 },
+  { x: 720, z: -568, h: Math.PI / 2, zone: 8, rise: 3.4 }, { x: 610, z: -470, h: Math.PI / 2, zone: 8, rise: 3 }, { x: W + 13, z: 90, h: 0, zone: 2, rise: 2.8 },
+];
+/** Little jetties, each with a boat tied up. The last number is which way the boat points. */
+export const JETTIES: { x: number; z0: number; z1: number; bx: number; bz: number; h: number }[] = [
+  { x: -402, z0: 450, z1: 512, bx: -397, bz: 502, h: 0 }, { x: -40, z0: -196, z1: -128, bx: -35, bz: -138, h: 0 }, { x: 570, z0: -200, z1: -122, bx: 575, bz: -132, h: 0 }, { x: -320, z0: -200, z1: -142, bx: -315, bz: -152, h: 0 },
+];
+export const MOORINGS = [...JETTIES.map(j => ({ x: j.bx, z: j.bz, h: j.h })), { x: 281, z: D + 112, h: 0 }, { x: W + SHORE + 6, z: 330, h: 0 }, { x: -SHORE - 6, z: 330, h: Math.PI }];
